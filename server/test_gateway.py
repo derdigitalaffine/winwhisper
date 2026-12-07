@@ -134,3 +134,44 @@ class JobApiTest(unittest.TestCase):
         self.assertEqual(self.call("/v1/jobs", "POST", dict(self.payload, model="other"), key)[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", dict(self.payload, text="\ud800"), key)[0], 400)
         self.assertEqual(self.call("/v1/jobs", "POST", dict(self.payload, url="http://bad"), key)[0], 400)
+
+class AsrApiTest(JobApiTest):
+    def setUp(self):
+        super().setUp()
+        class FakeAsr:
+            def models(self):
+                return ["small"]
+            def generate(self, job, payload, audio, cancelled):
+                assert audio.is_file()
+                return {"type": "asr", "model": payload["model"], "segments": []}
+        self.gateway.asr = FakeAsr()
+        self.gateway.worker.asr = self.gateway.asr
+
+    def test_audio_api(self):
+        import time
+        from server.test_asr import wav
+        raw = wav()
+        headers = {"Authorization": "Bearer " + self.token,
+                   "Content-Type": "audio/wav", "X-WW-Model": "small",
+                   "X-WW-Language": "de", "X-WW-SHA256": hashlib.sha256(raw).hexdigest(),
+                   "Idempotency-Key": "audio_request_12345678"}
+        def send_audio(headers):
+            req = urllib.request.Request(self.base + "/v1/jobs/asr", data=raw,
+                                         headers=headers, method="POST")
+            try:
+                response = urllib.request.urlopen(req, timeout=3)
+            except urllib.error.HTTPError as error:
+                response = error
+            with response:
+                return response.status, json.loads(response.read())
+        self.assertEqual(send_audio(dict(headers, **{"X-WW-SHA256": "0"*64}))[0], 400)
+        code, job = send_audio(headers)
+        self.assertEqual(code, 202)
+        self.assertEqual(job["type"], "asr")
+        self.assertEqual(send_audio(headers)[1]["id"], job["id"])
+        route = "/v1/jobs/" + job["id"]
+        deadline = time.monotonic() + 3
+        while self.call(route)[1]["state"] != "succeeded" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.call(route + "/result")[1]["type"], "asr")
+        self.assertEqual(self.call(route, "DELETE")[0], 200)

@@ -54,10 +54,14 @@ PY
     model="${2:-}"
     case "$model" in tiny|base|small|medium|large-v3) ;; *) die "Whisper-Modell: tiny, base, small, medium, large-v3";; esac
     "${compose[@]}" exec -T gateway python -m whisperx_studio.model_download "$model";;
+  test-asr)
+    [[ "$asr" == 1 ]] || die "Zuerst ./bootstrap.sh --asr ausführen."
+    [[ $# -ge 2 ]] || die "Aufruf: ./stack.sh test-asr TEST.wav [MODEL] [auto|de|en]"
+    PYTHONPATH=.. python3 smoke_asr.py "$port" "$2" "${3:-small}" "${4:-auto}";;
   test-llm) python3 smoke_llm.py "$port" "${2:-}";;
   models) "${compose[@]}" exec -T "$service" ollama list;;
   pull)
     model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
     "${compose[@]}" exec -T "$service" ollama pull "$model";;
-  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]}";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]|test-asr WAV [MODEL] [LANG]}";;
 esac

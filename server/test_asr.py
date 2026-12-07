@@ -66,3 +66,14 @@ class AudioTest(unittest.TestCase):
                     {"start": 0, "end": 10, "text": "x"}]:
             with self.assertRaises(JobError):
                 normalize({"segments": [bad]}, 0.1)
+
+    def test_orphan_files_and_output_cleanup_on_restart(self):
+        partial = self.store.audio_dir / "temp.upload"
+        partial.write_bytes(b"partial")
+        orphan = self.store.audio_dir / ("a" * 32 + ".wav")
+        orphan.write_bytes(self.raw)
+        output = self.store.audio_dir / "asr-crash"
+        output.mkdir()
+        (output / "result.json").write_text("{}")
+        Store(self.store.path)
+        self.assertEqual(list(self.store.audio_dir.iterdir()), [])

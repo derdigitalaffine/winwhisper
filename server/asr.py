@@ -158,7 +158,10 @@ class WhisperX:
             finally:
                 # The CLI starts its own child; terminate the entire process group.
                 if proc.poll() is None:
-                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
                     try:
                         proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:

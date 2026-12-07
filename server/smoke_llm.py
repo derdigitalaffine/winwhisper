@@ -26,7 +26,7 @@ def main():
         with opener.open(req, timeout=15) as response:
             return json.loads(response.read())
 
-    models = [m["id"] for m in request("/v1/models")["models"]]
+    models = [m["id"] for m in request("/v1/models")["models"] if m["type"] == "llm"]
     if not models:
         raise SystemExit("Kein zugelassenes Modell installiert. Zuerst ./stack.sh pull MODEL.")
     selected = selected or models[0]
