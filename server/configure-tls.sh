@@ -27,7 +27,9 @@ if address.is_multicast or not 1024 <= port <= 65535:
     raise SystemExit("Ungültige IPv4-Adresse oder Port.")
 PY
 port="$(python3 -c 'import sys; print(int(sys.argv[1]))' "$port")"
-[[ "$port" != "$(sed -n 's/^WW_PORT=//p' .env)" || "$bind" != 127.0.0.1 ]] || die "TLS-Port kollidiert mit Gateway-Port."
+if [[ "$port" == "$(sed -n 's/^WW_PORT=//p' .env)" && ( "$bind" == 127.0.0.1 || "$bind" == 0.0.0.0 ) ]]; then
+  die "TLS-Port kollidiert mit Gateway-Port."
+fi
 [[ ! -L .state/tls && ! -L .state/tls.env ]] || die "TLS-Konfiguration darf kein symbolischer Link sein."
 openssl x509 -in "$cert" -noout -checkend 86400 || die "Zertifikat läuft innerhalb 24 Stunden ab."
 cert_pub="$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256)"

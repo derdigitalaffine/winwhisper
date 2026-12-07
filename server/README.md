@@ -52,8 +52,7 @@ wird in den Gateway gemountet. Kein Token in Logs. Keine automatische
 Modellinstallation. Ollama-Cloud deaktiviert; Compose-Netz ist keine
 Egress-Firewall. Modelle bleiben im benannten Volume erhalten.
 Für Tests vom Arbeitsplatz: ssh -L 8765:127.0.0.1:8765 BENUTZER@SERVER.
-Produktiver Zugriff erfordert TLS-Reverse-Proxy, individuelle Authentifizierung,
-Limits und Sicherheitsreview. Nicht einfach auf 0.0.0.0 veröffentlichen.
+Für den Testbetrieb stehen ein optionaler TLS-Reverse-Proxy und individuelle Tokens bereit. Produktiver Zugriff erfordert zusätzlich Sicherheitsreview und weitere Schutzmaßnahmen. Nicht einfach auf 0.0.0.0 veröffentlichen.
 
 API: GET /health/live, /health/ready, /v1/capabilities, /v1/models und versionierte Job-Endpunkte (siehe unten).
 Keine echten Verwaltungsdaten verwenden. Tests aus Repo-Wurzel:
@@ -62,7 +61,7 @@ python3 -m unittest server.test_gateway -v.
 
 ## Experimentelle LLM-API
 
-Nur Testdaten, ein gemeinsames Discovery-Token, Loopback/SSH-Tunnel. Keine individuelle Autorisierung oder produktive TLS-Freigabe. Standard-Allowlist: gemma4:e2b und qwen3:14b-q4_K_M. Installiere bewusst eines davon mit ./stack.sh pull gemma4:e2b. Andere Modelle werden mit ./bootstrap.sh --llm-models MODEL,MODEL administrativ freigegeben; bestehende Auswahl bleibt bei Wiederholung erhalten. Der Gateway spricht ausschließlich den internen Ollama-Dienst an.
+Nur Testdaten; individuelle Tokens und optionaler TLS-Proxy sind unten dokumentiert. Keine produktive Sicherheitsfreigabe. Standard-Allowlist: gemma4:e2b und qwen3:14b-q4_K_M. Installiere bewusst eines davon mit ./stack.sh pull gemma4:e2b. Andere Modelle werden mit ./bootstrap.sh --llm-models MODEL,MODEL administrativ freigegeben; bestehende Auswahl bleibt bei Wiederholung erhalten. Der Gateway spricht ausschließlich den internen Ollama-Dienst an.
 
 POST /v1/jobs mit Bearer-Token, Content-Type application/json und eindeutigem Idempotency-Key (16–128 ASCII-Buchstaben/Ziffern/Unterstrich/Bindestrich):
 

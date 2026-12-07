@@ -66,9 +66,11 @@ class Auth:
             return None
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
         # The existing bootstrap credential owns legacy jobs. No global access.
+        # Also validate registry for the local credential if one is configured.
+        keys = read_registry(self.registry)
         if hmac.compare_digest(digest, self.local_hash):
             return Principal("local", SCOPES)
-        for key in read_registry(self.registry):
+        for key in keys:
             if (hmac.compare_digest(digest, key["sha256"]) and not key["revoked"]
                     and key["expires_at"] > self.clock()):
                 return Principal(key["owner"], frozenset(key["scopes"]))

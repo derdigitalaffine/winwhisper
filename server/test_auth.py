@@ -68,3 +68,12 @@ class AuthApiTest(JobApiTest):
         self.token = a["token"]
         manage(path, "revoke", key_id=a["id"])
         self.assertEqual(self.call(route)[0], 401)
+
+class RegistryFailureTest(unittest.TestCase):
+    def test_bad_registry_fails_closed(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "keys.json"
+            path.write_text("invalid json")
+            auth = Auth(hashlib.sha256(b"local_test").hexdigest(), path)
+            with self.assertRaises(ValueError):
+                auth.authenticate("local_test")
