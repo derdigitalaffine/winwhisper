@@ -1,7 +1,10 @@
 name: winwhisper-server
 services:
   gateway:
-    build: .
+    build:
+      context: .
+      additional_contexts:
+        engine: ../container
     user: "${WW_UID:?Run bootstrap.sh}:${WW_GID:?Run bootstrap.sh}"
     environment:
       WW_PROFILE: "${WW_PROFILE:-cpu}"
@@ -16,7 +19,9 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     pids_limit: 64
-    mem_limit: 256m
+    mem_limit: 768m
+    tmpfs:
+      - /tmp:size=128m,mode=1777
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health/live', timeout=3).close()"]

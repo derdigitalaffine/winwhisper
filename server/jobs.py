@@ -39,6 +39,8 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'llm'")
             if "owner" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'")
+            if "progress" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN progress TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS jobs_owner_state ON jobs(owner,state)")
             # One gateway holds the instance lock. Never silently rerun uncertain work.
             db.execute("""UPDATE jobs SET state=CASE WHEN state='cancelling'
@@ -91,7 +93,8 @@ class Store:
     def public(row):
         return {"id": row["id"], "type": row["kind"], "state": row["state"],
                 "model": row["model"], "created_at": row["created"],
-                "updated_at": row["updated"], "error": row["error"]}
+                "updated_at": row["updated"], "error": row["error"],
+                "progress": json.loads(row["progress"]) if row["progress"] else None}
 
     def _get(self, db, job, owner=None):
         row = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
@@ -152,6 +155,11 @@ class Store:
                 return None
             db.execute("UPDATE jobs SET state='running',updated=? WHERE id=?", (self.clock(), row["id"]))
             return row["id"], json.loads(row["payload"])
+
+    def progress(self, job, value):
+        with self.transaction() as db:
+            db.execute("UPDATE jobs SET progress=?,updated=? WHERE id=? AND state='running'",
+                       (json.dumps(value), self.clock(), job))
 
     def finish(self, job, result=None, error=None):
         with self.transaction() as db:

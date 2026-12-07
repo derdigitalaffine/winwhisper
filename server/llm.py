@@ -93,6 +93,11 @@ class Worker:
                         raise JobError(503, "asr_unavailable")
                     result = self.asr.generate(job, payload, self.store.audio_path(job),
                         lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling")
+                elif payload["type"] == "report":
+                    from .report import generate_report_job
+                    result = generate_report_job(self.provider, payload,
+                        lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling",
+                        lambda value: self.store.progress(job, value))
                 else:
                     result = self.provider.generate(payload)
             except JobError as exc:

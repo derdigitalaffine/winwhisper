@@ -14,6 +14,7 @@ from .jobs import JobError, Store
 from .llm import Ollama, Worker, validate
 from .asr import WhisperX, receive_audio, MODELS, LANGUAGES
 from .auth import Auth
+from .report import validate_report, report_model, MAX_BODY as MAX_REPORT_BODY
 
 MAX_BODY = 192 * 1024
 JOB_ROUTE = re.compile(r"/v1/jobs/([a-f0-9]{32})(?:/(result|cancel))?")
@@ -130,13 +131,13 @@ class Handler(BaseHTTPRequestHandler):
         if scope not in principal.scopes:
             raise JobError(403, "scope_required")
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
         lengths = self.headers.get_all("Content-Length", [])
         if (self.headers.get("Transfer-Encoding") or len(lengths) != 1 or
                 not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
             raise JobError(400, "invalid_content_length")
         length = int(lengths[0])
-        if length > MAX_BODY:
+        if length > limit:
             raise JobError(413, "payload_too_large")
         if self.headers.get_content_type() != "application/json":
             raise JobError(415, "json_required")
@@ -172,10 +173,10 @@ class Handler(BaseHTTPRequestHandler):
                                                 [{"id": m, "type": "asr"} for m in asr],
                                                 "inference_ready": ready})
                     return self.reply(200, {"api_version": "1.0", "stage": "asr_preview" if self.server.asr else "llm_preview" if self.server.worker else "foundation",
-                        "inference_ready": ready, "job_types": (["llm"] if models else []) + (["asr"] if asr else []),
+                        "inference_ready": ready, "job_types": (["llm"] if models else []) + (["report"] if any(report_model(m) for m in models) else []) + (["asr"] if asr else []),
                         "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
-                        "features": {"asr": bool(asr), "llm": bool(models), "diarization": False, "live": False}})
-            if self.command == "POST" and path == "/v1/jobs":
+                        "features": {"asr": bool(asr), "llm": bool(models), "reports": any(report_model(m) for m in models), "diarization": False, "live": False}})
+            if self.command == "POST" and path in ("/v1/jobs", "/v1/jobs/report"):
                 self.require(principal, "jobs:submit")
                 if self.server.store is None:
                     raise JobError(501, "inference_not_implemented")
@@ -184,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                 keys = self.headers.get_all("Idempotency-Key", [])
                 if len(keys) != 1 or not IDEMPOTENCY.fullmatch(keys[0]):
                     raise JobError(400, "idempotency_key_required")
-                payload = validate(self.body())
+                payload = validate_report(self.body(MAX_REPORT_BODY)) if path.endswith('/report') else validate(self.body())
                 # Model must be configured; the worker checks actual installation.
                 if payload["model"] not in self.server.provider.allowed:
                     raise JobError(400, "model_not_allowed")
