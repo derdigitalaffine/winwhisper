@@ -71,3 +71,16 @@ POST /v1/jobs mit Bearer-Token, Content-Type application/json und eindeutigem Id
 GET /v1/jobs/{id} liefert Status; GET /v1/jobs/{id}/result das Ergebnis (nur succeeded). POST /v1/jobs/{id}/cancel bricht wartende Jobs sofort ab. Laufende Jobs werden cancelling, ihre Ergebnisse werden verworfen; der Worker bleibt belegt, bis Ollama antwortet oder der Request fehlschlägt. DELETE /v1/jobs/{id} löscht abgeschlossene Jobs. Die Idempotenz gilt bis zur Löschung bzw. Ablauf der Aufbewahrung. Keine garantierte physische Löschung auf SSD/Backups. Jobdaten liegen unter .state/jobs, nicht sichern, nur synthetische Daten verwenden. Nach Neustart bleiben wartende Jobs erhalten; unterbrochene laufende Jobs werden als fehlgeschlagen bzw. abgebrochen markiert. Limits: 24.000 Zeichen, 16 aktive und 128 gespeicherte Aufträge, Resultate max. 1h. Kein Streaming, keine Report-Quellvalidierung, keine ASR. Vollständige Produktionsanforderungen verbleiben in #12–18.
 
 Für einen echten lokalen Inferenztest (nur synthetischer Text): ./stack.sh test-llm gemma4:e2b. Der Test wartet auf den Status, prüft das Resultat und löscht den abgeschlossenen Testjob.
+
+
+## Experimentelle Batch-Spracherkennung
+
+Optional aktivieren (mehrere GB Image/Modelle, bis zu 12 GiB Container-RAM):
+
+    ./bootstrap.sh --profile cpu --asr
+    ./stack.sh pull-asr small
+    ./stack.sh doctor
+
+NVIDIA: --profile nvidia --asr. Dasselbe gepinnte WhisperX-/CUDA-Image wie die bestehende Engine wird separat gebaut; CPU nutzt explizit CPU. GPU-Modus fordert CUDA ausdrücklich an. Modellcache .state/asr-models bleibt erhalten. Der Modell-Download ist explizit; Alignment/VAD können beim ersten Auftrag weitere Modellressourcen von upstream laden. Keine Nutzdaten an Modellanbieter übertragen; Netzwerkisolation vor Produktion gesondert absichern. ASR und LLM werden seriell ausgeführt, Ollama-Modelle vor ASR auf NVIDIA entladen. Keine direkte öffentliche Inferenz oder produktive TLS-Freigabe.
+
+POST /v1/jobs/asr: Bearer-Token, Idempotency-Key, Content-Type audio/wav, Content-Length, X-WW-Model (tiny/base/small/medium/large-v3), X-WW-Language (auto/de/en), X-WW-SHA256 (klein geschriebener SHA-256 des gesamten WAV). Body: kanonisches PCM-RIFF/WAV mit genau 44-Byte-Header, mono 16 kHz 16 bit, maximal 3h15m. Dateien werden gestreamt, auf Integrität geprüft, serverseitig benannt und nach Abschluss/Abbruch entfernt. 2 GiB Audioquota; kein resumable Upload in dieser Vorschau. GET /v1/jobs/{id} und /result wie LLM, Ergebnis enthält normalisierte Segment-IDs, Start/Ende in Sekunden, Text und UNBEKANNT als Sprecher. Prozessgruppen-Abbruch, keine Sprechertrennung oder Live-ASR. Kein echter Modell-/GPU-Test durch die leichte CI; nur synthetische Daten.

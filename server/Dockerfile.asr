@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    PATH=/opt/venv/bin:$PATH PYTHONPATH=/app:/opt/engine \
+    HF_HOME=/models/huggingface TORCH_HOME=/models/torch HOME=/models \
+    HF_HUB_DISABLE_TELEMETRY=1 PYANNOTE_METRICS_ENABLED=0 DO_NOT_TRACK=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-venv ffmpeg ca-certificates libgomp1 libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/engine
+COPY --from=engine requirements.txt constraints-linux-py312.txt ./
+RUN python3 -m venv /opt/venv && \
+    pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cu128 \
+    -c constraints-linux-py312.txt -r requirements.txt && pip check
+COPY --from=engine whisperx_cli.py ./
+COPY --from=engine whisperx_studio ./whisperx_studio
+WORKDIR /app
+COPY __init__.py app.py jobs.py llm.py asr.py /app/server/
+USER 65532:65532
+EXPOSE 8765
+CMD ["python", "-m", "server.app"]

@@ -60,7 +60,7 @@ class Ollama:
         if payload["model"] not in self.models():
             raise JobError(409, "model_unavailable")
         result = self.request("/api/chat", {
-            "model": payload["model"], "stream": False, "keep_alive": "30s",
+            "model": payload["model"], "stream": False, "keep_alive": 0,
             "messages": [{"role": "user", "content": payload["text"]}],
             "options": {"num_predict": 2048, "num_ctx": 8192},
         }, timeout=180)
@@ -72,21 +72,29 @@ class Ollama:
 
 
 class Worker:
-    def __init__(self, store, provider):
+    def __init__(self, store, provider, asr=None):
         self.store = store
         self.provider = provider
+        self.asr = asr
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, name="llm-worker", daemon=True)
 
     def run(self):
         while not self.stop.is_set():
+            self.store.cleanup_audio()
             item = self.store.claim()
             if item is None:
                 self.stop.wait(0.5)
                 continue
             job, payload = item
             try:
-                result = self.provider.generate(payload)
+                if payload["type"] == "asr":
+                    if not self.asr:
+                        raise JobError(503, "asr_unavailable")
+                    result = self.asr.generate(job, payload, self.store.audio_path(job),
+                        lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling")
+                else:
+                    result = self.provider.generate(payload)
             except JobError as exc:
                 self.store.finish(job, error=exc.code)
             except Exception:

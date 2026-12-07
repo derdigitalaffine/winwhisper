@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m unittest server.test_gateway server.test_jobs -v
+      - run: python -m unittest server.test_gateway server.test_jobs server.test_asr -v
       - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh
       - name: Validate profiles and repeatability
         run: |
@@ -30,6 +30,10 @@ jobs:
           sha256sum .state/discovery.token > /tmp/ww-token-check
           ./bootstrap.sh --profile cpu --no-start
           sha256sum -c /tmp/ww-token-check
+          ./bootstrap.sh --profile cpu --asr --no-start
+          docker compose --env-file .env -f compose.yaml -f compose.asr.yaml config --quiet
+          docker compose --env-file .env -f compose.yaml -f compose.asr.yaml -f compose.asr-nvidia.yaml config --quiet
+          ./bootstrap.sh --profile cpu --no-asr --no-start
       - name: Gateway smoke test
         run: |
           cd server

@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .jobs import JobError, Store
 from .llm import Ollama, Worker, validate
+from .asr import WhisperX, receive_audio, MODELS, LANGUAGES
 
 MAX_BODY = 192 * 1024
 JOB_ROUTE = re.compile(r"/v1/jobs/([a-f0-9]{32})(?:/(result|cancel))?")
@@ -28,11 +29,12 @@ def load_hash(path):
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, token_hash, store=None, provider=None):
+    def __init__(self, address, token_hash, store=None, provider=None, asr=None):
         self.token_hash = token_hash
         self.store = store
         self.provider = provider
-        self.worker = Worker(store, provider) if store is not None and provider is not None else None
+        self.asr = asr
+        self.worker = Worker(store, provider, asr) if store is not None and provider is not None else None
         self.slots = threading.BoundedSemaphore(16)
         super().__init__(address, Handler)
         if self.worker:
@@ -67,6 +69,14 @@ class Gateway(ThreadingHTTPServer):
             self.worker.stop.set()
             self.worker.thread.join(timeout=2)
         super().server_close()
+
+    def asr_models(self):
+        if not self.asr or not self.worker or not self.worker.thread.is_alive():
+            return []
+        try:
+            return self.asr.models()
+        except Exception:
+            return []
 
     def models(self):
         if not self.worker or not self.worker.thread.is_alive():
@@ -134,21 +144,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.command in ("GET", "HEAD") and path == "/health/live":
                 return self.reply(200, {"status": "alive"})
             if self.command in ("GET", "HEAD") and path == "/health/ready":
-                ready = bool(self.server.models())
+                ready = bool(self.server.models() or self.server.asr_models())
                 return self.reply(200 if ready else 503, {"status": "ready" if ready else "not_ready"})
             if not self.authorized():
                 return self.reply(401, {"code": "unauthorized"})
             if self.command in ("GET", "HEAD"):
                 if path in ("/v1/capabilities", "/v1/models"):
                     models = self.server.models()
-                    ready = bool(models)
+                    asr = self.server.asr_models()
+                    ready = bool(models or asr)
                     if path == "/v1/models":
-                        return self.reply(200, {"models": [{"id": m, "type": "llm"} for m in models],
+                        return self.reply(200, {"models": [{"id": m, "type": "llm"} for m in models] +
+                                                [{"id": m, "type": "asr"} for m in asr],
                                                 "inference_ready": ready})
-                    return self.reply(200, {"api_version": "1.0", "stage": "llm_preview" if self.server.worker else "foundation",
-                        "inference_ready": ready, "job_types": ["llm"] if ready else [],
+                    return self.reply(200, {"api_version": "1.0", "stage": "asr_preview" if self.server.asr else "llm_preview" if self.server.worker else "foundation",
+                        "inference_ready": ready, "job_types": (["llm"] if models else []) + (["asr"] if asr else []),
                         "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
-                        "features": {"asr": False, "llm": ready, "diarization": False, "live": False}})
+                        "features": {"asr": bool(asr), "llm": bool(models), "diarization": False, "live": False}})
             if self.command == "POST" and path == "/v1/jobs":
                 if self.server.store is None:
                     raise JobError(501, "inference_not_implemented")
@@ -163,6 +175,38 @@ class Handler(BaseHTTPRequestHandler):
                     raise JobError(400, "model_not_allowed")
                 job, created = self.server.store.submit(payload, keys[0])
                 return self.reply(202 if created else 200, job)
+            if self.command == "POST" and path == "/v1/jobs/asr":
+                if self.server.store is None or not self.server.asr:
+                    raise JobError(501, "asr_not_enabled")
+                if not self.server.worker.thread.is_alive():
+                    raise JobError(503, "worker_unavailable")
+                keys = self.headers.get_all("Idempotency-Key", [])
+                if len(keys) != 1 or not IDEMPOTENCY.fullmatch(keys[0]):
+                    raise JobError(400, "idempotency_key_required")
+                def header(name):
+                    values = self.headers.get_all(name, [])
+                    if len(values) != 1:
+                        raise JobError(400, "invalid_audio_metadata")
+                    return values[0]
+                model, language = header("X-WW-Model"), header("X-WW-Language")
+                digest = header("X-WW-SHA256")
+                length = header("Content-Length")
+                if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,10}", length):
+                    raise JobError(400, "invalid_content_length")
+                if self.headers.get_content_type() != "audio/wav":
+                    raise JobError(415, "wav_required")
+                if model not in MODELS or language not in LANGUAGES:
+                    raise JobError(400, "invalid_asr_options")
+                if model not in self.server.asr_models():
+                    raise JobError(409, "asr_model_unavailable")
+                temp = receive_audio(self.rfile, int(length), digest, self.server.store)
+                try:
+                    job, created = self.server.store.submit(
+                        {"type": "asr", "model": model, "language": language, "sha256": digest},
+                        keys[0], audio=temp)
+                    return self.reply(202 if created else 200, job)
+                finally:
+                    temp.unlink(missing_ok=True)
             match = JOB_ROUTE.fullmatch(path)
             if match and self.server.store is not None:
                 job, sub = match.groups()
@@ -181,6 +225,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(exc.status, {"code": exc.code})
         except sqlite3.Error:
             return self.reply(503, {"code": "job_store_unavailable"})
+        except TimeoutError:
+            return self.reply(408, {"code": "upload_timeout"})
+        except OSError:
+            return self.reply(503, {"code": "storage_unavailable"})
 
     do_GET = do_HEAD = do_POST = do_DELETE = do_PUT = do_PATCH = dispatch
 
@@ -192,7 +240,9 @@ if __name__ == "__main__":
     with (data / "instance.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         allowed = [m.strip() for m in os.environ.get("WW_LLM_MODELS", "gemma4:e2b,qwen3:14b-q4_K_M").split(",") if m.strip()]
+        llm = Ollama(allowed)
+        asr = WhisperX(os.environ.get("WW_PROFILE", "cpu"), llm) if os.environ.get("WW_ASR_ENABLED") == "1" else None
         with Gateway(("0.0.0.0", 8765), load_hash("/run/secrets/discovery_hash"),
-                     Store(data / "jobs.sqlite3"), Ollama(allowed)) as server:
+                     Store(data / "jobs.sqlite3"), llm, asr) as server:
             print("WinWhisper LLM preview gateway started.", flush=True)
             server.serve_forever()

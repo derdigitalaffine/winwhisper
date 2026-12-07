@@ -8,8 +8,15 @@ profile="$(read_env WW_PROFILE)"; port="$(read_env WW_PORT)"
 [[ "$profile" == cpu || "$profile" == nvidia ]] || die "Ungültiges Profil."
 [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "Ungültiger Port."
 (( 10#$port >= 1024 && 10#$port <= 65535 )) || die "Ungültiger Port."
-unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS
-compose=(docker compose --env-file .env --profile "$profile")
+asr="$(read_env WW_ASR_ENABLED)"
+asr="${asr:-0}"
+[[ "$asr" == 0 || "$asr" == 1 ]] || die "Ungültige ASR-Konfiguration."
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS WW_ASR_ENABLED
+compose=(docker compose --env-file .env -f compose.yaml --profile "$profile")
+if [[ "$asr" == 1 ]]; then
+  compose+=(-f compose.asr.yaml)
+  [[ "$profile" != nvidia ]] || compose+=(-f compose.asr-nvidia.yaml)
+fi
 service="ollama-$profile"
 case "${1:-status}" in
   up)
@@ -42,10 +49,15 @@ for route in ("/health/live", "/health/ready", "/v1/capabilities"):
             raise
 PY
     ;;
+  pull-asr)
+    [[ "$asr" == 1 ]] || die "Zuerst ./bootstrap.sh --asr ausführen."
+    model="${2:-}"
+    case "$model" in tiny|base|small|medium|large-v3) ;; *) die "Whisper-Modell: tiny, base, small, medium, large-v3";; esac
+    "${compose[@]}" exec -T gateway python -m whisperx_studio.model_download "$model";;
   test-llm) python3 smoke_llm.py "$port" "${2:-}";;
   models) "${compose[@]}" exec -T "$service" ollama list;;
   pull)
     model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
     "${compose[@]}" exec -T "$service" ollama pull "$model";;
-  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|test-llm [MODEL]}";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]}";;
 esac

@@ -1,6 +1,8 @@
 """Bounded single-instance SQLite job store for the development gateway."""
 import hashlib
 import json
+import os
+import re
 import sqlite3
 import time
 import uuid
@@ -24,17 +26,37 @@ class Store:
     def __init__(self, path, clock=time.time):
         self.path = str(path)
         self.clock = clock
+        self.audio_dir = Path(self.path).parent / "audio"
+        self.audio_dir.mkdir(mode=0o700, exist_ok=True)
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, idem TEXT UNIQUE, digest TEXT NOT NULL,
                 state TEXT NOT NULL, model TEXT NOT NULL, payload TEXT, result TEXT,
-                error TEXT, created REAL NOT NULL, updated REAL NOT NULL)""")
+                error TEXT, created REAL NOT NULL, updated REAL NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'llm')""")
+            if "kind" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'llm'")
             # One gateway holds the instance lock. Never silently rerun uncertain work.
             db.execute("""UPDATE jobs SET state=CASE WHEN state='cancelling'
                 THEN 'cancelled' ELSE 'failed' END, error=CASE WHEN state='cancelling'
                 THEN NULL ELSE 'worker_interrupted' END, payload=NULL, updated=?
                 WHERE state IN ('running','cancelling')""", (self.clock(),))
             self._purge(db)
+        self.cleanup_audio(startup=True)
+
+    def audio_path(self, job):
+        if not re.fullmatch(r"[a-f0-9]{32}", job):
+            raise JobError(400, "invalid_job_id")
+        return self.audio_dir / (job + ".wav")
+
+    def cleanup_audio(self, startup=False):
+        # Finalized files become visible only within the submit transaction.
+        with self.transaction() as db:
+            keep = {row["id"] + ".wav" for row in db.execute(
+                "SELECT id FROM jobs WHERE kind='asr' AND state IN ('queued','running','cancelling')")}
+            for path in self.audio_dir.iterdir():
+                if path.name.endswith(".wav") and path.name not in keep or startup and path.name.endswith(".upload"):
+                    path.unlink(missing_ok=True)
 
     @contextmanager
     def transaction(self):
@@ -61,7 +83,7 @@ class Store:
 
     @staticmethod
     def public(row):
-        return {"id": row["id"], "type": "llm", "state": row["state"],
+        return {"id": row["id"], "type": row["kind"], "state": row["state"],
                 "model": row["model"], "created_at": row["created"],
                 "updated_at": row["updated"], "error": row["error"]}
 
@@ -71,7 +93,7 @@ class Store:
             raise JobError(404, "job_not_found")
         return row
 
-    def submit(self, payload, idem):
+    def submit(self, payload, idem, audio=None):
         raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha256(raw.encode()).hexdigest()
         with self.transaction() as db:
@@ -87,9 +109,13 @@ class Store:
                 raise JobError(429, "queue_full")
             job = uuid.uuid4().hex
             now = self.clock()
-            db.execute("""INSERT INTO jobs(id,idem,digest,state,model,payload,created,updated)
-                VALUES(?,?,?,'queued',?,?,?,?)""",
-                       (job, idem, digest, payload["model"], raw, now, now))
+            if (payload["type"] == "asr") != (audio is not None):
+                raise JobError(400, "audio_required")
+            db.execute("""INSERT INTO jobs(id,idem,digest,state,model,payload,created,updated,kind)
+                VALUES(?,?,?,'queued',?,?,?,?,?)""",
+                       (job, idem, digest, payload["model"], raw, now, now, payload["type"]))
+            if audio is not None:
+                os.replace(audio, self.audio_path(job))
             return self.public(self._get(db, job)), True
 
     def status(self, job):

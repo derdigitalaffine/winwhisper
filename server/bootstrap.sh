@@ -3,14 +3,16 @@ set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
 die(){ printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
-profile=""; port=""; models=""; start=1
+profile=""; port=""; models=""; asr=""; start=1
 while (($#)); do
   case "$1" in
     --profile) (($# >= 2)) || die "Profil fehlt"; profile="$2"; shift 2;;
     --port) (($# >= 2)) || die "Port fehlt"; port="$2"; shift 2;;
     --llm-models) (($# >= 2)) || die "Modellliste fehlt"; models="$2"; shift 2;;
+    --asr) asr=1; shift;;
+    --no-asr) asr=0; shift;;
     --no-start) start=0; shift;;
-    -h|--help) echo "bootstrap.sh [--profile auto|cpu|nvidia] [--port 8765] [--llm-models MODEL,MODEL] [--no-start]"; exit 0;;
+    -h|--help) echo "bootstrap.sh [--profile auto|cpu|nvidia] [--port 8765] [--llm-models MODEL,MODEL] [--asr|--no-asr] [--no-start]"; exit 0;;
     *) die "Unbekannte Option: $1";;
   esac
 done
@@ -31,9 +33,16 @@ if [[ -f .env ]]; then
   profile="${profile:-$(read_env WW_PROFILE)}"
   port="${port:-$(read_env WW_PORT)}"
   models="${models:-$(read_env WW_LLM_MODELS)}"
+  asr="${asr:-$(read_env WW_ASR_ENABLED)}"
 fi
 profile="${profile:-auto}"; port="${port:-8765}"
 models="${models:-gemma4:e2b,qwen3:14b-q4_K_M}"
+asr="${asr:-0}"
+[[ "$asr" == 0 || "$asr" == 1 ]] || die "Ungültige ASR-Konfiguration."
+if [[ "$asr" == 1 ]]; then
+  [[ ! -L .state/asr-models ]] || die "Modellcache darf kein symbolischer Link sein."
+  mkdir -p .state/asr-models; chmod 700 .state/asr-models
+fi
 WW_MODELS_CHECK="$models" python3 - <<'PY'
 import os, re
 models = os.environ["WW_MODELS_CHECK"].split(",")
@@ -82,10 +91,15 @@ os.chmod(hash_file, 0o600)
 PY
 tmp="$(mktemp .env.XXXXXX)"
 trap 'rm -f -- "$tmp"' EXIT
-printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\nWW_LLM_MODELS=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" "$models" >"$tmp"
+printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\nWW_LLM_MODELS=%s\nWW_ASR_ENABLED=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" "$models" "$asr" >"$tmp"
 mv -f -- "$tmp" .env
-unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS
-docker compose --env-file .env --profile "$profile" config --quiet
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS WW_ASR_ENABLED
+compose=(docker compose --env-file .env -f compose.yaml --profile "$profile")
+if [[ "$asr" == 1 ]]; then
+  compose+=(-f compose.asr.yaml)
+  [[ "$profile" != nvidia ]] || compose+=(-f compose.asr-nvidia.yaml)
+fi
+"${compose[@]}" config --quiet
 printf 'Profil: %s\nGateway: http://127.0.0.1:%s\n' "$profile" "$port"
 if (( start )); then ./stack.sh up; ./stack.sh status; fi
-printf 'Token: server/.state/discovery.token (nicht weitergeben)\nDiagnose: ./stack.sh doctor\nLLM-Vorschau: erst ein zugelassenes Modell mit ./stack.sh pull laden. Keine Verwaltungsdaten.\n'
+printf 'Token: server/.state/discovery.token (nicht weitergeben)\nDiagnose: ./stack.sh doctor\nLLM-Vorschau: ./stack.sh pull MODEL. ASR optional: --asr und ./stack.sh pull-asr MODEL. Keine Verwaltungsdaten.\n'
