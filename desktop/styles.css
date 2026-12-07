@@ -2717,3 +2717,15 @@ button[hidden],
 .gpu-diag-advice{margin-top:10px;font-size:13px}
 .gpu-diagnostics .setup-actions{align-items:center}
 .gpu-diagnostics #gpuUpdated{font-size:12px}
+
+/* Guided first-run setup: advanced options remain available without crowding the default flow. */
+.setup-quick{padding:20px;border:1px solid #c8ded5;border-radius:14px;background:#f4faf7}
+.setup-quick h3{margin:6px 0 8px;font-size:19px;color:#213b33}
+.setup-quick .eyebrow{margin:0;color:#286b58;font-weight:700}
+.setup-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;padding:0;margin:16px 0}
+.setup-steps li{background:white;border:1px solid #dce7e1;border-radius:8px;padding:10px;font-size:13px;font-weight:600;color:#294a40}
+.setup-quick .input-group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.setup-quick select{max-width:100%;margin-left:0}
+.setup-quick [hidden]{display:none!important}
+#setupQuickStatus{font-weight:600;color:#294a40;min-height:1.6em}
+#setupAdvanced>summary{cursor:pointer;font-weight:600;padding:12px 0}
