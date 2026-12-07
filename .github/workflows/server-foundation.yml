@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest server.test_gateway -v
-      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh
+      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh
       - name: Validate profiles and repeatability
         run: |
           cd server

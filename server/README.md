@@ -12,6 +12,19 @@ Docker wird nicht ungefragt installiert.
 - https://docs.docker.com/engine/install/
 - https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
 
+## Frischen Debian-/Ubuntu-Server vorbereiten
+
+    cd server
+    ./install-prerequisites.sh
+
+Das optionale Skript installiert nach Bestätigung Docker aus dem offiziellen
+signierten APT-Repository sowie fehlende Host-Werkzeuge. Bereits vorhandene
+Installationen werden nicht migriert; bestehende APT-Konfiguration wird nicht
+überschrieben. Für bewusst unbeaufsichtigten Betrieb gibt es --yes. Der
+Administrator richtet Docker-Zugriff für den Betriebsbenutzer separat ein.
+Andere Linux-Distributionen und NVIDIA Container Toolkit werden nach den
+verlinkten Herstelleranleitungen eingerichtet.
+
 ## Schnellstart
 
     cd server
