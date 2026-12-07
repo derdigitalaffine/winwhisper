@@ -220,6 +220,18 @@ else{
         try{return await (action==='test'?remoteProfiles.test(data):remoteProfiles.smoke(data));}
         finally{remoteTestFlight=false;}
       }
+      if(action==='report'){
+        if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Auswertungen benötigen eine Windows-Projektlaufzeit.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        if(!lastState?.segments?.length)throw new Error('Bitte zuerst ein Transkript erstellen.');
+        const profile=remoteProfiles.find(data.id),snapshot=lastState;
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Transkript an KI-Server übertragen?',detail:'Ziel: '+profile.name+' · '+profile.url+'\nÜbertragen werden Transkript, Sprecherbezeichnungen, Sitzungsangaben und Auswertungsoptionen. Keine Audiodatei. Nur freigegebene Testdaten verwenden.',buttons:['Abbrechen','Übertragen und auswerten'],defaultId:0,cancelId:0});
+        if(consent.response!==1)return false;
+        if(lastState!==snapshot||fileTransfer||capture||!backend.child)throw new Error('Projektzustand hat sich geändert. Bitte erneut versuchen.');
+        const current=remoteProfiles.find(data.id);
+        if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
+        return backend.request('remote_generate',{url:current.url,token:remoteProfiles.decrypt(current),kind:data.kind,models:data.models,options:data.options});
+      }
       if(action==='transcribe'){
         if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Transkription benötigt eine Windows-Projektlaufzeit.');
         if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');

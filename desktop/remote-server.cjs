@@ -98,7 +98,7 @@ async function discover(fetcher,url,token){
     .map(m=>({id:m.id,type:m.type}));
   const scopes=SCOPES.filter(s=>me.scopes.includes(s));
   return {apiVersion:cap.api_version,ready:cap.inference_ready===true,profile:cap.configured_profile==='nvidia'?'nvidia':'cpu',
-    asr:cap.features?.asr===true,llm:cap.features?.llm===true,diarization:cap.features?.diarization===true,
+    asr:cap.features?.asr===true,llm:cap.features?.llm===true,reports:cap.features?.reports===true,diarization:cap.features?.diarization===true,
     live:cap.features?.live===true,models:list,scopes,missingScopes:SCOPES.filter(s=>!scopes.includes(s))};
 }
 class RemoteJobs{

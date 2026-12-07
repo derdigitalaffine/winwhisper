@@ -518,12 +518,41 @@
     $("resultWorkspace").innerHTML = pair
       .map(
         (r, i) =>
-          `<article class="report-reader"><div class="report-reader-toolbar"><div><strong>${C.escape(r.label)}</strong><small>${C.escape(r.model)} · ${r.options?.verify ? "mit Belegprüfung" : "KI-Entwurf"}</small></div><div class="report-toolbar-actions">${i === 0 && group.length === 2 ? `<button class="icon-btn" data-action="toggleCompare" title="${pair.length === 2 ? "Einzeln anzeigen" : "Nebeneinander vergleichen"}" aria-label="Modellvergleich umschalten">${C.icon("columns")}</button>` : ""}<button class="btn btn-white" data-export-report="${r.index}">${C.icon("download")}Markdown</button></div></div>${r.stale ? '<div class="report-stale">Älterer Stand · Das Transkript oder die Sitzungsangaben wurden seit dieser Auswertung geändert.</div>' : ""}<div class="report-body ${pair.length > 1 ? "compare" : ""}" data-report-body="${r.index}">${C.markdown(r.markdown)}</div></article>`,
+          `<article class="report-reader"><div class="report-reader-toolbar"><div><strong>${C.escape(r.label)}</strong><small>${C.escape(r.model)} · ${r.processing==="remote"?"Server · ":""}${r.options?.verify ? "mit Belegprüfung" : "KI-Entwurf"}</small></div><div class="report-toolbar-actions">${i === 0 && group.length === 2 ? `<button class="icon-btn" data-action="toggleCompare" title="${pair.length === 2 ? "Einzeln anzeigen" : "Nebeneinander vergleichen"}" aria-label="Modellvergleich umschalten">${C.icon("columns")}</button>` : ""}<button class="btn btn-white" data-export-report="${r.index}">${C.icon("download")}Markdown</button></div></div>${r.stale ? '<div class="report-stale">Älterer Stand · Das Transkript oder die Sitzungsangaben wurden seit dieser Auswertung geändert.</div>' : ""}<div class="report-body ${pair.length > 1 ? "compare" : ""}" data-report-body="${r.index}">${C.markdown(r.markdown)}</div></article>`,
       )
       .join("");
   }
 
-  function openAnalysis() {
+  let reportModels=[], reportDiscovery=0, reportSubmitting=false;
+  function fillReportModels(models){
+    reportModels=models;
+    const previous=$("primaryModel").value, secondaryPrevious=$("secondaryModel").value;
+    for(const id of ["primaryModel","secondaryModel"]){
+      $(id).replaceChildren(...models.map(m=>new Option(m,m)));
+    }
+    $("primaryModel").value=models.includes(previous)?previous:models.find(m=>m.startsWith("gemma"))||models[0]||"";
+    $("secondaryModel").value=models.includes(secondaryPrevious)?secondaryPrevious:models.find(m=>m!==$("primaryModel").value)||models[0]||"";
+    updateReportChoice();
+  }
+  async function loadReportModels(){
+    const seq=++reportDiscovery, id=$("reportServer").value;
+    fillReportModels([]);
+    if(!id){
+      $("reportServerStatus").textContent=S.platform==='windows-thin'?'Bitte ein Serverprofil auswählen.':'Lokale Verarbeitung';
+      if(S.platform!=='windows-thin')fillReportModels(S.models);
+      return;
+    }
+    $("reportServerStatus").textContent="Servermodelle werden geprüft …";
+    try{
+      const data=await api.remoteProfile("test",{id});
+      if(seq!==reportDiscovery)return;
+      if(!data.reports||data.missingScopes.length)throw Error("Serverauswertungen nicht verfügbar oder Berechtigungen fehlen.");
+      const models=data.models.filter(m=>m.type==="llm"&&/^(gemma|qwen)/i.test(m.id)&&!m.id.toLowerCase().includes("cloud")&&!m.id.includes("/")).map(m=>m.id);
+      fillReportModels(models);
+      $("reportServerStatus").textContent=models.length?"Server bereit · Übertragung erst nach Bestätigung":"Keine freigegebenen Auswertungsmodelle";
+    }catch(error){if(seq===reportDiscovery)$("reportServerStatus").textContent=error.message;}
+  }
+  async function openAnalysis() {
     if (S.busy || S.recording) {
       toast("Bitte die laufende Verarbeitung zuerst beenden.");
       return;
@@ -540,23 +569,19 @@
           `<button type="button" class="profile-choice ${p.kind === selectedKind ? "selected" : ""}" data-kind="${C.escape(p.kind)}" aria-pressed="${p.kind === selectedKind}"><span class="profile-icon">${C.icon(p.icon)}</span><div><strong>${C.escape(p.label)}</strong><small>${C.escape(p.description)}</small></div><span class="profile-radio"></span></button>`,
       )
       .join("");
-    const primary =
-      $("primaryModel").value ||
-      S.models.find((m) => m.startsWith("gemma")) ||
-      S.models[0];
-    const secondary =
-      $("secondaryModel").value ||
-      S.models.find((m) => m.startsWith("qwen3:")) ||
-      S.models.find((m) => m !== primary) ||
-      primary;
-    const options = S.models
-      .map((m) => `<option value="${C.escape(m)}">${C.escape(m)}</option>`)
-      .join("");
-    $("primaryModel").innerHTML = options;
-    $("secondaryModel").innerHTML = options;
-    $("primaryModel").value = primary;
-    $("secondaryModel").value = secondary;
-    updateReportChoice();
+    const selected=$("reportServer").value;
+    const thin=S.platform==='windows-thin', windows=thin||S.platform==='windows-native';
+    $("reportServer").replaceChildren(new Option(thin?"Serverprofil auswählen":"Lokal (Ollama)",""));
+    fillReportModels(thin?[]:S.models);
+    if(windows&&api?.remoteProfile){
+      try{
+        const data=await api.remoteProfile("list");
+        for(const p of data.profiles)$("reportServer").append(new Option(p.name+" · "+p.url,p.id));
+        if(data.profiles.some(p=>p.id===selected))$("reportServer").value=selected;
+        else if(thin&&data.profiles.length===1)$("reportServer").value=data.profiles[0].id;
+      }catch(error){$("reportServerStatus").textContent=error.message;}
+    }
+    await loadReportModels();
     showDialog("analysisDialog");
   }
   function updateReportChoice() {
@@ -568,7 +593,7 @@
       S.profiles.find((p) => p.kind === selectedKind)?.label || "Auswertung";
     $("generateReportButton").innerHTML =
       C.icon("sparkles") + "<span>" + C.escape(label) + " erstellen</span>";
-    $("generateReportButton").disabled = !S.models.length;
+    $("generateReportButton").disabled = reportSubmitting || !reportModels.length;
     $("secondaryModelGroup").hidden = !$("compareModels").checked;
   }
   function openSettings() {
@@ -1162,23 +1187,24 @@
   });
   $("segmentText").addEventListener("blur", flushEditor);
   $("segmentSpeaker").addEventListener("change", () => { editorDirty = true; flushEditor(); });
+  $("reportServer").addEventListener("change",loadReportModels);
   $("compareModels").addEventListener("change", updateReportChoice);
   $("analysisForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     if ((await flushEditor()) === false) return;
     const models = [$("primaryModel").value];
     if ($("compareModels").checked) models.push($("secondaryModel").value);
-    if (models.some((x) => !x)) {
-      toast("Bitte ein lokales Modell auswählen.");
+    if (models.some((x) => !x||!reportModels.includes(x))) {
+      toast("Bitte ein verfügbares Modell auswählen.");
       return;
     }
     if (models.length === 2 && models[0] === models[1]) {
       toast("Für den Vergleich bitte zwei unterschiedliche Modelle wählen.");
       return;
     }
-    $("analysisDialog").close();
-    switchView("reports");
-    await command("generate", {
+    if(reportSubmitting)return;
+    const id=$("reportServer").value;
+    const request={
       kind: selectedKind,
       models,
       options: {
@@ -1188,7 +1214,20 @@
         verify: $("verifyEvidence").checked,
         include_sources: $("includeSources").checked,
       },
-    });
+    };
+    if(id){
+      reportSubmitting=true;updateReportChoice();
+      try{
+        if(await api.remoteProfile("report",{id,...request})){
+          $("analysisDialog").close();switchView("reports");
+        }
+      }catch(error){toast(error.message,true);}
+      finally{reportSubmitting=false;updateReportChoice();}
+    }else{
+      if(S.platform==='windows-thin'){toast("Bitte ein Serverprofil auswählen.");return;}
+      $("analysisDialog").close();switchView("reports");
+      await command("generate",request);
+    }
   });
   $("settingsForm").addEventListener("submit", async (event) => {
     event.preventDefault();

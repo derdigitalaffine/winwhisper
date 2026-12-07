@@ -479,7 +479,9 @@
       <form id="analysisForm">
         <div class="dialog-scroll">
           <div id="profileGrid" class="profile-grid"></div>
-          <div class="form-section-label">LOKALES MODELL</div>
+          <div class="form-section-label">VERARBEITUNG UND MODELL</div>
+          <label class="input-group"><span>Ausführungsort</span><select id="reportServer"><option value="">Lokal (Ollama)</option></select></label>
+          <p id="reportServerStatus" class="form-hint" role="status"></p>
           <div class="model-options">
             <label class="input-group"
               ><span>Auswerten mit</span
@@ -541,8 +543,7 @@
           <div id="reportModelHint" class="form-hint">
             <span data-icon="shield"></span
             ><span
-              >Verarbeitung ausschließlich mit lokalem Ollama. Bei langen
-              Sitzungen werden fertige Abschnitte zwischengespeichert.</span
+              >Lokale oder ausdrücklich bestätigte serverseitige Verarbeitung. Bei langen Sitzungen werden Abschnitte innerhalb des Auftrags zwischengespeichert.</span
             >
           </div>
         </div>
