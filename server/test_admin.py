@@ -79,3 +79,25 @@ class AdminTest(unittest.TestCase):
             while self.admin.download["state"]=="running" and time.monotonic()<deadline: time.sleep(.01)
             self.assertEqual(self.admin.download["state"],"succeeded")
             self.assertEqual(run.call_args.args[0],["bash","stack.sh","pull","gemma4:e2b"])
+
+
+    def test_dashboard_and_credential_lifecycle(self):
+        origin="http://"+self.host
+        with patch("server.admin.diagnostics", return_value={"gateway":True,"models":[],"gpu":[],"disk":None,"services":"test"}):
+            code,raw,_=self.request("/api/dashboard",token=self.token)
+        self.assertEqual(code,200)
+        self.assertEqual(json.loads(raw)["queue"]["counts"]["queued"],1)
+        self.assertNotIn(b"PRIVATE_TEST_CONTENT",raw)
+        data={"action":"issue","label":"office","scopes":["models:read"],"days":30}
+        code,raw,_=self.request("/api/tokens",data,self.token,origin=origin)
+        self.assertEqual(code,200)
+        first=json.loads(raw)
+        code,raw,_=self.request("/api/tokens",{"action":"rotate","id":first["id"],"days":60},self.token,origin=origin)
+        self.assertEqual(code,200)
+        second=json.loads(raw)
+        self.assertEqual(first["owner"],second["owner"])
+        self.assertNotEqual(first["token"],second["token"])
+        self.assertEqual(self.request("/api/tokens",{"action":"revoke","id":second["id"]},self.token,origin=origin)[0],200)
+        rows=json.loads(self.request("/api/tokens",token=self.token)[1])
+        self.assertTrue(all(k["revoked"] for k in rows))
+        self.assertEqual(self.request("/api/download",{"type":"llm","model":"unapproved"},self.token,origin=origin)[0],400)

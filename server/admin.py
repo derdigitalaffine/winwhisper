@@ -1,5 +1,6 @@
 """Host-only administration console. No Docker socket in any web container."""
 import argparse
+from contextlib import closing
 import hashlib
 import hmac
 import json
@@ -43,7 +44,7 @@ def queue_stats(root):
     if not path.is_file():
         return {"available": False, "counts": {}, "recent": []}
     # No SELECT of payload, result, idempotency key, digest or owner.
-    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2) as db:
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         db.row_factory = sqlite3.Row
         counts = {row["state"]: row["n"] for row in db.execute(
             "SELECT state,count(*) AS n FROM jobs GROUP BY state") if row["state"] in STATES}
@@ -251,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 return self.respond(200,result)
             return self.respond(404,{"code":"not_found"})
-        except (ValueError,TypeError,KeyError):
+        except (ValueError,TypeError,KeyError,RecursionError):
             return self.respond(400,{"code":"invalid_request"})
         except RuntimeError:
             return self.respond(409,{"code":"operation_busy"})

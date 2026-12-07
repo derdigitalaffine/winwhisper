@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let token="",generation=0,busy=false;
+let token="",generation=0,busy=false,refreshFlight=null;
 const rights=["models:read","jobs:submit","jobs:read","jobs:cancel","jobs:delete"];
 for(const scope of rights){const label=document.createElement("label"),input=document.createElement("input");input.type="checkbox";input.value=scope;input.checked=true;label.append(input,document.createTextNode(scope));$("scopes").append(label);}
 function say(s){$("message").textContent=s;}
@@ -18,11 +18,18 @@ function logout(){generation++;token="";$("token").value="";clearSecret();$("das
 async function mutate(route,data,success){
   if(busy||!token)return;
   busy=true;const g=generation;
-  try{const r=await call(route,data);if(g!==generation)return;if(r.token){$("secret").textContent=r.token;$("newToken").hidden=false;}await refresh();if(g===generation)say(success);}
+  try{const r=await call(route,data);if(g!==generation)return;if(r.token){$("secret").textContent=r.token;$("newToken").hidden=false;}if(refreshFlight?.generation===generation)await refreshFlight.promise.catch(()=>{});await refresh();if(g===generation)say(success);}
   catch(e){if(g===generation)say(e.message);}
   finally{busy=false;}
 }
-async function refresh(){
+function refresh(){
+  if(refreshFlight?.generation===generation)return refreshFlight.promise;
+  const g=generation;
+  const promise=refreshData().finally(()=>{if(refreshFlight?.promise===promise)refreshFlight=null;});
+  refreshFlight={generation:g,promise};
+  return promise;
+}
+async function refreshData(){
   const g=generation;
   const [d,keys]=await Promise.all([call("/api/dashboard"),call("/api/tokens")]);
   if(g!==generation)return;
@@ -52,6 +59,11 @@ async function refresh(){
 }
 $("loginForm").addEventListener("submit",async e=>{e.preventDefault();generation++;token=$("token").value.trim();$("token").value="";const g=generation;try{await refresh();if(g!==generation)return;$("dashboard").hidden=false;$("login").hidden=true;say("Verbunden.");}catch(e){if(g===generation){logout();say(e.message);}}});
 $("refresh").addEventListener("click",()=>refresh().catch(e=>say(e.message)));
+setInterval(()=>{
+  if(!token||busy||document.hidden||$("dashboard").hidden||!$("autoRefresh").checked)return;
+  refresh().catch(e=>say("Aktualisierung fehlgeschlagen: "+e.message));
+},15000);
+window.addEventListener("pagehide",()=>{token="";clearSecret();});
 $("logout").addEventListener("click",logout);
 $("clearSecret").addEventListener("click",clearSecret);
 $("issueForm").addEventListener("submit",e=>{e.preventDefault();clearSecret();mutate("/api/tokens",{action:"issue",label:$("label").value,days:Number($("days").value),scopes:[...$("scopes").querySelectorAll("input:checked")].map(x=>x.value)},"Token erstellt.");});
