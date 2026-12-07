@@ -3,13 +3,14 @@ set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
 die(){ printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
-profile=""; port=""; start=1
+profile=""; port=""; models=""; start=1
 while (($#)); do
   case "$1" in
     --profile) (($# >= 2)) || die "Profil fehlt"; profile="$2"; shift 2;;
     --port) (($# >= 2)) || die "Port fehlt"; port="$2"; shift 2;;
+    --llm-models) (($# >= 2)) || die "Modellliste fehlt"; models="$2"; shift 2;;
     --no-start) start=0; shift;;
-    -h|--help) echo "bootstrap.sh [--profile auto|cpu|nvidia] [--port 8765] [--no-start]"; exit 0;;
+    -h|--help) echo "bootstrap.sh [--profile auto|cpu|nvidia] [--port 8765] [--llm-models MODEL,MODEL] [--no-start]"; exit 0;;
     *) die "Unbekannte Option: $1";;
   esac
 done
@@ -29,8 +30,16 @@ if [[ -f .env ]]; then
   [[ "$(read_env WW_UID)" == "$(id -u)" && "$(read_env WW_GID)" == "$(id -g)" ]] || die "Anderer Installationsbenutzer."
   profile="${profile:-$(read_env WW_PROFILE)}"
   port="${port:-$(read_env WW_PORT)}"
+  models="${models:-$(read_env WW_LLM_MODELS)}"
 fi
 profile="${profile:-auto}"; port="${port:-8765}"
+models="${models:-gemma4:e2b,qwen3:14b-q4_K_M}"
+WW_MODELS_CHECK="$models" python3 - <<'PY'
+import os, re
+models = os.environ["WW_MODELS_CHECK"].split(",")
+if len(models) > 16 or len(set(models)) != len(models) or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", m) or m.lower().endswith(("-cloud", ":cloud")) for m in models):
+    raise SystemExit("Ungültige Modellliste: höchstens 16 unterschiedliche lokale Modell-IDs, komma-getrennt.")
+PY
 [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "Ungültiger Port."
 (( 10#$port >= 1024 && 10#$port <= 65535 )) || die "Port: 1024–65535."
 port="$((10#$port))"
@@ -73,9 +82,9 @@ os.chmod(hash_file, 0o600)
 PY
 tmp="$(mktemp .env.XXXXXX)"
 trap 'rm -f -- "$tmp"' EXIT
-printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" >"$tmp"
+printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\nWW_LLM_MODELS=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" "$models" >"$tmp"
 mv -f -- "$tmp" .env
-unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS
 docker compose --env-file .env --profile "$profile" config --quiet
 printf 'Profil: %s\nGateway: http://127.0.0.1:%s\n' "$profile" "$port"
 if (( start )); then ./stack.sh up; ./stack.sh status; fi

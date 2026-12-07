@@ -22,6 +22,10 @@ def validate(payload):
         raise JobError(400, "invalid_type_or_model")
     if not isinstance(payload["text"], str) or not payload["text"].strip() or len(payload["text"]) > MAX_TEXT:
         raise JobError(400, "invalid_text")
+    try:
+        payload["text"].encode("utf-8")
+    except UnicodeError:
+        raise JobError(400, "invalid_text") from None
     return payload
 
 

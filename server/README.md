@@ -62,10 +62,12 @@ python3 -m unittest server.test_gateway -v.
 
 ## Experimentelle LLM-API
 
-Nur Testdaten, ein gemeinsames Discovery-Token, Loopback/SSH-Tunnel. Keine individuelle Autorisierung oder produktive TLS-Freigabe. Standard-Allowlist: gemma4:e2b und qwen3:14b-q4_K_M. Installiere bewusst eines davon mit ./stack.sh pull gemma4:e2b. Andere Modelle erfordern administrative Compose-Konfiguration. Der Gateway spricht ausschließlich den internen Ollama-Dienst an.
+Nur Testdaten, ein gemeinsames Discovery-Token, Loopback/SSH-Tunnel. Keine individuelle Autorisierung oder produktive TLS-Freigabe. Standard-Allowlist: gemma4:e2b und qwen3:14b-q4_K_M. Installiere bewusst eines davon mit ./stack.sh pull gemma4:e2b. Andere Modelle werden mit ./bootstrap.sh --llm-models MODEL,MODEL administrativ freigegeben; bestehende Auswahl bleibt bei Wiederholung erhalten. Der Gateway spricht ausschließlich den internen Ollama-Dienst an.
 
 POST /v1/jobs mit Bearer-Token, Content-Type application/json und eindeutigem Idempotency-Key (16–128 ASCII-Buchstaben/Ziffern/Unterstrich/Bindestrich):
 
     {"type":"llm","model":"gemma4:e2b","text":"Fasse diesen synthetischen Testtext zusammen."}
 
 GET /v1/jobs/{id} liefert Status; GET /v1/jobs/{id}/result das Ergebnis (nur succeeded). POST /v1/jobs/{id}/cancel bricht wartende Jobs sofort ab. Laufende Jobs werden cancelling, ihre Ergebnisse werden verworfen; der Worker bleibt belegt, bis Ollama antwortet oder der Request fehlschlägt. DELETE /v1/jobs/{id} löscht abgeschlossene Jobs. Die Idempotenz gilt bis zur Löschung bzw. Ablauf der Aufbewahrung. Keine garantierte physische Löschung auf SSD/Backups. Jobdaten liegen unter .state/jobs, nicht sichern, nur synthetische Daten verwenden. Nach Neustart bleiben wartende Jobs erhalten; unterbrochene laufende Jobs werden als fehlgeschlagen bzw. abgebrochen markiert. Limits: 24.000 Zeichen, 16 aktive und 128 gespeicherte Aufträge, Resultate max. 1h. Kein Streaming, keine Report-Quellvalidierung, keine ASR. Vollständige Produktionsanforderungen verbleiben in #12–18.
+
+Für einen echten lokalen Inferenztest (nur synthetischer Text): ./stack.sh test-llm gemma4:e2b. Der Test wartet auf den Status, prüft das Resultat und löscht den abgeschlossenen Testjob.

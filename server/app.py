@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -111,7 +112,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         lengths = self.headers.get_all("Content-Length", [])
-        if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not lengths[0].isdigit():
+        if (self.headers.get("Transfer-Encoding") or len(lengths) != 1 or
+                not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
             raise JobError(400, "invalid_content_length")
         length = int(lengths[0])
         if length > MAX_BODY:
@@ -150,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and path == "/v1/jobs":
                 if self.server.store is None:
                     raise JobError(501, "inference_not_implemented")
+                if not self.server.worker or not self.server.worker.thread.is_alive():
+                    raise JobError(503, "worker_unavailable")
                 keys = self.headers.get_all("Idempotency-Key", [])
                 if len(keys) != 1 or not IDEMPOTENCY.fullmatch(keys[0]):
                     raise JobError(400, "idempotency_key_required")
@@ -175,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"code": "not_found"})
         except JobError as exc:
             return self.reply(exc.status, {"code": exc.code})
+        except sqlite3.Error:
+            return self.reply(503, {"code": "job_store_unavailable"})
 
     do_GET = do_HEAD = do_POST = do_DELETE = do_PUT = do_PATCH = dispatch
 

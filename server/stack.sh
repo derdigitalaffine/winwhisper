@@ -8,7 +8,7 @@ profile="$(read_env WW_PROFILE)"; port="$(read_env WW_PORT)"
 [[ "$profile" == cpu || "$profile" == nvidia ]] || die "Ungültiges Profil."
 [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "Ungültiger Port."
 (( 10#$port >= 1024 && 10#$port <= 65535 )) || die "Ungültiger Port."
-unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS
 compose=(docker compose --env-file .env --profile "$profile")
 service="ollama-$profile"
 case "${1:-status}" in
@@ -42,9 +42,10 @@ for route in ("/health/live", "/health/ready", "/v1/capabilities"):
             raise
 PY
     ;;
+  test-llm) python3 smoke_llm.py "$port" "${2:-}";;
   models) "${compose[@]}" exec -T "$service" ollama list;;
   pull)
     model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
     "${compose[@]}" exec -T "$service" ollama pull "$model";;
-  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL}";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|test-llm [MODEL]}";;
 esac

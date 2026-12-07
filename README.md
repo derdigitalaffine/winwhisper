@@ -202,4 +202,4 @@ Nach der Installation der Windows-EXE öffnet WinWhisper bei fehlender Laufzeit 
 
 ## Zentraler KI-Server (Entwicklung)
 
-Das [Docker-Compose-Servergerüst](server/README.md) kann separat unter Linux eingerichtet werden. Remote-Inferenz ist noch nicht verfügbar. Roadmap: #10.
+Das [Docker-Compose-Servergerüst](server/README.md) kann separat unter Linux eingerichtet werden. Eine experimentelle lokale LLM-Job-API ist verfügbar; Remote-ASR und Windows-Anbindung sind noch in Arbeit. Kein produktiver Einsatz. Roadmap: #10.
