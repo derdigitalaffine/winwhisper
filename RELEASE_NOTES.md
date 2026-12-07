@@ -1,12 +1,23 @@
-# WinWhisper Studio v1.0.3 — automatische NVIDIA-Nutzung
+# WinWhisper Studio v1.0.4 — einfachere Einrichtung und mehr Stabilität
 
-- Einheitliche Windows-CUDA-Vorbereitung für Setup, Diagnose, Live- und WhisperX-Prozesse: verwaltete PyTorch-/NVIDIA-DLL-Verzeichnisse werden vor den KI-Imports registriert und bleiben geöffnet.
-- Automatische Reparatur alter v1.0.2-CPU-Installationen beim Start, wenn NVIDIA erkannt wird. Die erste Reparatur lädt CUDA-Pakete herunter. Neu ausdrücklich gewählte CPU-Einrichtungen bleiben erhalten.
-- CUDA-Prüfung mit echter PyTorch-Kernel-Ausführung, explizitem Laden von cuBLAS/cuDNN und CTranslate2-Fähigkeitsprüfung. Ein fehlgeschlagener GPU-Test entfernt die CUDA-Pakete nicht mehr dauerhaft.
-- WhisperX wählt unterstützte GPU-Präzision (float16 oder bei wenig VRAM int8_float16) und Batchgröße nach freiem Speicher. CPU verwendet int8. Auftragsprotokolle nennen Gerät, Präzision, Batchgröße und Fallback-Grund.
-- Bei GPU-Speichermangel folgt ein kompakter GPU-Versuch in einem neuen Prozess; im Automatikmodus ist anschließend CPU-Fallback möglich. Expliziter GPU-Modus meldet Fehler. Netzwerk-, Audio- und Modellzugriffsfehler werden nicht als GPU-Fehler wiederholt.
-- Live-Transkription berücksichtigt die Geräteauswahl und fängt CUDA-Fehler auch während der verzögerten Dekodierung ab.
-- Privater Ollama-Dienst mit eigenem DLL-Suchpfad, einer parallelen Anfrage und ausführlichem lokalem GPU-Startprotokoll. Modelle bleiben zwischen Auswertungsabschnitten geladen und werden nach der Auswertung bzw. vor WhisperX entladen. Geräte-Overrides werden protokolliert; CPU/GPU-/Hybrid-Modellspeicher wird vor dem Entladen gemeldet.
-- Windows-CI prüft CPU-Setup, Startprozesse und echte CUDA-Wheel-DLLs. Release erfolgt erst nach allen drei erfolgreichen Prüfjobs und Installer-Prüfsummenprüfung.
+## Windows-Schnellstart
 
-CI ohne NVIDIA-Hardware kann GPU-DLLs und Fehlerübergänge prüfen, aber keine echte GPU-Transkription oder Beschleunigungsrate belegen. Ein Hardwaretest auf dem Zielrechner bleibt erforderlich. Der Installer ist nicht digital signiert.
+- Geführte Ersteinrichtung: Python, WhisperX und das ausgewählte Sprachmodell werden über einen gemeinsamen Einstieg eingerichtet.
+- Automatische NVIDIA-Erkennung mit CPU-Fallback; Docker und WSL bleiben optional.
+- Klare Installationsschritte, sichtbare Fehler, erneuter Versuch und Abbruch laufender Modell-Downloads.
+- Bereits geprüfte Laufzeiten und vorhandene Modelle werden wiederverwendet.
+- Erweiterte Einrichtung, Reparatur, GPU-Diagnose und optionale Ollama-Modelle bleiben verfügbar.
+- Längere Installations-Timeouts, pip-Wiederholungen und Schutz vor paralleler Einrichtung bzw. versehentlichem Schließen.
+
+## Stabilität
+
+- Audiowiedergabe mit Sonderzeichen in Dateipfaden korrigiert.
+- WAV-Reparatur nach unterbrochenen Aufnahmen: inkonsistente Längenfelder und unvollständige letzte Samples werden korrigiert.
+- Präzise Zeitformatierung und robustere Validierung der Zeiteingabe.
+- Zusätzliche Regressionstests für Einrichtung, Audio und Zeitleiste.
+
+## Installation
+
+Die Windows-x64-Setup-EXE installieren und WinWhisper starten. Bei Bedarf im Einrichtungsdialog das Sprachmodell auswählen (Standard: Small) und „Automatisch einrichten“ wählen. Für die Ersteinrichtung werden Internet und mehrere GB freier Speicher benötigt. Der Installer ist nicht digital signiert; vorhandene Projekte, Aufnahmen und Modelle bleiben bei einem Update erhalten.
+
+Die Veröffentlichung erfolgt nach erfolgreichem Windows-Build, nativem CPU-Smoke-Test, CUDA-DLL-Test und SHA-256-Prüfung. Ein echter NVIDIA-Hardwaretest ist durch die CI nicht abgedeckt.
