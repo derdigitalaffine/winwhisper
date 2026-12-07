@@ -92,3 +92,13 @@ Test mit selbst erzeugtem, synthetischem Sprach-WAV (keine echten Verwaltungsdat
 
 Nach erneutem Bootstrap: ./stack.sh tokens issue arbeitsplatz-01 --days 90
 Der JSON-Ausgabewert token wird nur einmal ausgegeben. Sicher an den vorgesehenen Client übertragen; nicht in Logs oder Projektdateien kopieren. Die Registry enthält nur SHA-256-Hashes, stabile zufällige Eigentümer-IDs, Scopes und Ablaufdaten. ./stack.sh tokens list gibt keine Hashes/Tokens aus. ./stack.sh tokens rotate KEY_ID --days 90 ersetzt das Token bei unveränderter Auftragszuordnung; ./stack.sh tokens revoke KEY_ID widerruft es sofort für neue Requests. Bereits angenommene Jobs werden durch Widerruf nicht automatisch abgebrochen. Scopes: models:read, jobs:submit, jobs:read, jobs:cancel, jobs:delete. --scopes erlaubt Teilmengen. GET /v1/me zeigt eigene ID und Scopes. Fremde Aufträge liefern 404, Idempotenz ist pro Eigentümer getrennt, neue individuelle Konten max. vier aktive Jobs. Das bisherige lokale Bootstrap-Token besitzt ausschließlich seine eigenen alten Jobs, keine fremden Jobs. Keine Organisations-/SSO-Funktion und noch keine produktive Freigabe.
+
+
+## Optionaler HTTPS-Reverse-Proxy
+
+Ein vorhandenes, für den vorgesehenen DNS-Namen gültiges TLS-Zertifikat mit vollständiger Kette und unverschlüsseltem privatem Schlüssel kann bewusst eingebunden werden:
+
+    ./configure-tls.sh --cert /pfad/fullchain.pem --key /pfad/privkey.pem
+    ./stack.sh tls-up
+
+Standardbindung 127.0.0.1:8443. Für einen internen Testserver kann der Administrator mit --bind 192.0.2.10 (Beispieladresse, ersetzen) und --port 8443 eine konkrete Schnittstelle wählen. Firewall, Zertifikatsvertrauen und Hostnamenprüfung sind Betreiberaufgaben. Keine automatische Zertifikatsausstellung, kein Abschalten der Verifikation. TLS 1.2/1.3, kein HTTP-Redirect, Stream-Weiterleitung und Größen-/Verbindungslimits; der bisherige HTTP-Port bleibt nur auf Loopback für lokale Diagnose. Zertifikat und Schlüssel werden privat gespeichert, nie in Git oder Containerumgebungsvariablen übernommen. Rotation durch erneutes configure-tls.sh und stack.sh tls-up. tls-down stoppt den Proxy; stack.sh up aktiviert ihn bei vorhandener Konfiguration erneut. Die nginx-Limits sind IP-basiert, nicht nutzerbezogen. Für produktive Nutzung fehlen weitere Schutzmaßnahmen, Sicherheitsreview und reale Inferenztests.

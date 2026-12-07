@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest server.test_gateway server.test_jobs server.test_asr server.test_auth -v
-      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh
+      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh && bash -n server/configure-tls.sh
       - name: Validate profiles and repeatability
         run: |
           cd server
@@ -39,7 +39,26 @@ jobs:
           cd server
           docker compose --env-file .env up -d --build --wait gateway
           ./stack.sh doctor
+      - name: TLS proxy smoke test (trusted test CA, no insecure bypass)
+        run: |
+          cd server
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" -keyout /tmp/ww-key.pem -out /tmp/ww-cert.pem
+          ./configure-tls.sh --cert /tmp/ww-cert.pem --key /tmp/ww-key.pem
+          ./stack.sh tls-up
+          python - <<'PY'
+          import ssl, urllib.request, json, time
+          context = ssl.create_default_context(cafile="/tmp/ww-cert.pem")
+          for attempt in range(20):
+              try:
+                  with urllib.request.urlopen("https://localhost:8443/health/live", context=context, timeout=3) as r:
+                      assert json.load(r)["status"] == "alive"
+                  break
+              except OSError:
+                  if attempt == 19:
+                      raise
+                  time.sleep(1)
+          PY
       - if: always()
         run: |
           cd server
-          if test -f .env; then docker compose --env-file .env down; fi
+          if test -f .env; then ./stack.sh down; fi

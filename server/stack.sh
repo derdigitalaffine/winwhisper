@@ -17,16 +17,34 @@ if [[ "$asr" == 1 ]]; then
   compose+=(-f compose.asr.yaml)
   [[ "$profile" != nvidia ]] || compose+=(-f compose.asr-nvidia.yaml)
 fi
+tls=0
+unset WW_TLS_BIND WW_TLS_PORT
+if [[ -f .state/tls.env && ! -L .state/tls.env ]]; then
+  tls=1
+  compose+=(--env-file .state/tls.env -f compose.tls.yaml)
+fi
 service="ollama-$profile"
 case "${1:-status}" in
   up)
     inactive=ollama-nvidia; [[ "$profile" == nvidia ]] && inactive=ollama-cpu
     docker compose --env-file .env --profile cpu --profile nvidia rm --stop --force "$inactive"
-    "${compose[@]}" up -d --build --wait --wait-timeout 180 gateway "$service";;
+    services=(gateway "$service")
+    [[ "$tls" == 0 ]] || services+=(tls)
+    "${compose[@]}" up -d --build --wait --wait-timeout 180 "${services[@]}";;
+  tls-up)
+    [[ "$tls" == 1 ]] || die "Zuerst ./configure-tls.sh ausführen."
+    "${compose[@]}" up -d --force-recreate tls
+    "${compose[@]}" exec -T tls nginx -t;;
+  tls-down)
+    [[ "$tls" == 1 ]] || die "Keine TLS-Konfiguration."
+    "${compose[@]}" stop tls;;
   tokens) shift; PYTHONPATH=.. python3 -m server.auth "$@";;
   status) "${compose[@]}" ps;;
   logs) "${compose[@]}" logs --tail=100 -f "${2:-gateway}";;
-  restart) "${compose[@]}" restart gateway "$service";;
+  restart)
+    services=(gateway "$service")
+    [[ "$tls" == 0 ]] || services+=(tls)
+    "${compose[@]}" restart "${services[@]}";;
   down) "${compose[@]}" down;;
   doctor)
     docker compose version
@@ -64,5 +82,5 @@ PY
   pull)
     model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
     "${compose[@]}" exec -T "$service" ollama pull "$model";;
-  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]|test-asr WAV [MODEL] [LANG]|tokens COMMAND}";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]|test-asr WAV [MODEL] [LANG]|tokens COMMAND|tls-up|tls-down}";;
 esac
