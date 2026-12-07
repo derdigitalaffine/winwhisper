@@ -222,7 +222,7 @@ else{
       }
       if(action==='transcribe'){
         if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Transkription benötigt eine Windows-Projektlaufzeit.');
-        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
         if(!lastState?.project)throw new Error('Bitte zuerst eine Aufnahme oder ein Projekt öffnen.');
         if(lastState.settings?.diarize)throw new Error('Server-Sprechertrennung ist noch nicht verfügbar. Bitte in den Transkriptionseinstellungen deaktivieren.');
         const profile=remoteProfiles.find(data.id);

@@ -144,7 +144,8 @@ class RemoteASR:
             finally:
                 conn.close()
 
-    def transcribe(self, path, model, language, cancel, progress, job_notice=lambda _: None):
+    def transcribe(self, path, model, language, cancel, progress, job_notice=lambda _: None,
+                   commit=lambda _: None):
         if model not in MODELS or language not in LANGUAGES:
             raise ValueError("Ungültiges Whisper-Modell oder Sprache.")
         check_cancel(cancel)
@@ -164,6 +165,8 @@ class RemoteASR:
         job_notice(job)
         route = "/v1/jobs/" + job
         terminal = False
+        committed = False
+        succeeded = False
         deadline = time.monotonic() + 4*3600 + 600
         last = None
         try:
@@ -180,11 +183,18 @@ class RemoteASR:
                               "cancelling": "Serverauftrag wird abgebrochen"}.get(state, "Serverauftrag wird geprüft"))
                     last = state
                 if state == "succeeded":
-                    terminal = True
-                    result = self.request("GET", route + "/result")
+                    terminal = succeeded = True
+                    try:
+                        result = self.request("GET", route + "/result")
+                    except ConnectionError:
+                        progress("Ergebnisdownload unterbrochen · erneuter Verbindungsversuch …")
+                        cancel.wait(5)
+                        continue
                     if result.get("type") != "asr" or result.get("model") != model or not isinstance(result.get("segments"), list):
                         raise RuntimeError("Ungültiges Servertranskript.")
                     check_cancel(cancel)
+                    commit(result)
+                    committed = True
                     return result
                 if state in ("failed", "cancelled"):
                     terminal = True
@@ -196,7 +206,10 @@ class RemoteASR:
         finally:
             # Result is retained locally in memory only. Cleanup is best effort;
             # explicit notice if it cannot be confirmed, not a false success.
-            try:
-                self.request("DELETE" if terminal else "POST", route if terminal else route + "/cancel")
-            except Exception:
-                job_notice("Bereinigung nicht bestätigt: " + job)
+            if succeeded and not committed:
+                job_notice("Ergebnis nicht lokal gespeichert; bis zum Ablauf auf Server erhalten: " + job)
+            else:
+                try:
+                    self.request("DELETE" if terminal else "POST", route if terminal else route + "/cancel")
+                except Exception:
+                    job_notice("Bereinigung nicht bestätigt: " + job)

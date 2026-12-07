@@ -126,7 +126,8 @@
     const saved=serviceState.settings&&serviceState.settings.asr_model;
     if(saved&&!quickPhase&&[...(asrModel.options||[])].some(option=>option.value===saved))asrModel.value=saved;
     const info=currentWhisperInfo(),name=asrNames[asrModel.value]||asrModel.value;
-    if(info.installed){$('setupAsrState').textContent=`Whisper ${name} · installiert${info.size_mb?` · model.bin ${info.size_mb} MB`:''} · für Transkriptionen ausgewählt`;}
+    if(lastStatus.mode==='thin'){$('setupAsrState').textContent='Whisper '+name+' · Servermodell bei Auftrag prüfen (keine lokale Installation).';}
+    else if(info.installed){$('setupAsrState').textContent=`Whisper ${name} · installiert${info.size_mb?` · model.bin ${info.size_mb} MB`:''} · für Transkriptionen ausgewählt`;}
     else if(info.cached){$('setupAsrState').textContent=`Whisper ${name} · unvollständiger lokaler Cache vorhanden · entfernen und neu installieren empfohlen`;}
     else{$('setupAsrState').textContent=`Whisper ${name} · nicht lokal installiert${saved===asrModel.value?' · ausgewählt':''}`;}
     updateDisabled();

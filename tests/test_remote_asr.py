@@ -65,6 +65,13 @@ class RemoteTest(unittest.TestCase):
                     self.assertEqual(server.digest, hashlib.sha256(server.raw).hexdigest())
                     self.assertEqual(server.auth, "Bearer test_token")
                     self.assertTrue(server.deleted)
+                    server.deleted = False
+                    def fail_commit(_):
+                        raise RuntimeError("local storage error")
+                    with self.assertRaisesRegex(RuntimeError, "local storage"):
+                        client.transcribe(path, "small", "de", threading.Event(), lambda _: None,
+                                          commit=fail_commit)
+                    self.assertFalse(server.deleted)
                 finally:
                     server.shutdown()
                     thread.join(3)

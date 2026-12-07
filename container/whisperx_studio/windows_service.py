@@ -318,11 +318,7 @@ class WindowsService(base.DesktopService):
             self.emit("progress", {"text": message})
             self.push()
 
-        try:
-            self.doc.render(target, cancel=cancel)
-            result = RemoteASR(data["url"], data["token"]).transcribe(
-                target, settings["asr_model"], settings["language"], cancel, progress,
-                lambda job: self.log("Remote-ASR-Auftrag: " + job))
+        def commit(result):
             if cancel.is_set() or self.closed:
                 raise InterruptedError()
             if core.fingerprint(self.project) != revision:
@@ -335,6 +331,12 @@ class WindowsService(base.DesktopService):
             candidate.pop("preliminary", None)
             self.commit_project(candidate)
             self.status = f"Servertranskript fertig · {len(segments)} Abschnitte."
+
+        try:
+            self.doc.render(target, cancel=cancel)
+            RemoteASR(data["url"], data["token"]).transcribe(
+                target, settings["asr_model"], settings["language"], cancel, progress,
+                lambda job: self.log("Remote-ASR-Auftrag: " + job), commit=commit)
         finally:
             target.unlink(missing_ok=True)
 
