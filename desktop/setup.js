@@ -129,6 +129,11 @@
     else{$('setupAsrState').textContent=`Whisper ${name} · nicht lokal installiert${saved===asrModel.value?' · ausgewählt':''}`;}
     updateDisabled();
   }
+  function maybeOfferModelSetup(){
+    if(initialModelCheck||!lastStatus.ready||!serviceState.whisper_models)return;
+    initialModelCheck=true;
+    if(!serviceState.project&&!stateBusy&&!currentWhisperInfo().installed&&!$('runtimeDialog').open)show();
+  }
   function updateQuick(){
     const ready=!!lastStatus.ready,installed=!!currentWhisperInfo().installed;
     const downloading=!!serviceState.busy&&serviceState.operation==='Whisper-Modell herunterladen';
@@ -167,6 +172,7 @@
     ollamaStatus.textContent=mode==='docker'?(status.ollama?'Ollama · im Container':'Ollama · noch nicht bereit'):(status.ollama?'Ollama · installiert':'Ollama · optional, nicht installiert');
     $('setupWorkspace').textContent=status.workspace||'';
     updateWhisperUi();
+    maybeOfferModelSetup();
   }
   async function refresh(){try{display(await api.setup('status'));}catch(e){log(e.message);}}
   async function task(button,work){
@@ -271,10 +277,7 @@
       serviceState=event.data||{};
       stateBusy=!!(serviceState.busy||serviceState.recording);
       updateWhisperUi();
-      if(!initialModelCheck&&lastStatus.ready&&serviceState.whisper_models){
-        initialModelCheck=true;
-        if(!serviceState.project&&!stateBusy&&!currentWhisperInfo().installed&&!$('runtimeDialog').open)show();
-      }
+      maybeOfferModelSetup();
       if(serviceState.busy&&['Whisper-Modell herunterladen','Whisper-Modell entfernen'].includes(serviceState.operation)){
         activeWhisperStatus=serviceState.status||(serviceState.operation==='Whisper-Modell entfernen'?'Whisper-Modell wird entfernt …':'Whisper-Modell wird heruntergeladen …');
         $('setupSummary').textContent=activeWhisperStatus;
