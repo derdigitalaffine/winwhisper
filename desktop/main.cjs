@@ -209,10 +209,16 @@ else{
     ipcMain.handle('studio:recent',(e,file)=>{checkSender(e);if(!lastState?.recent.some(r=>r.path===file))throw new Error('Projekt ist nicht in der Bibliothek.');return backend.request('open_project',{path:file});});
     ipcMain.handle('studio:audio',async(e,action,data={})=>{checkSender(e);if(action==='start')return startCapture();if(action==='append')return appendCapture(data.id,data.sequence,data.pcm);if(action==='stop')return stopCapture(data.id);throw new Error('Ungültige Audioaktion.');});
     ipcMain.handle('studio:gpu-diagnostics',(e)=>{checkSender(e);return gpuDiagnostics.snapshot({transcriptionDevice:lastState?.settings?.device||'auto'});});
-    ipcMain.handle('studio:remote-profile',(e,action,data={})=>{
+    let remoteTestFlight=false;
+    ipcMain.handle('studio:remote-profile',async(e,action,data={})=>{
       checkSender(e);
       if(action==='list')return remoteProfiles.list();
-      if(action==='test')return remoteProfiles.test(data);
+      if(action==='test'||action==='smoke'){
+        if(remoteTestFlight)throw new Error('Ein Server-Verbindungstest läuft bereits.');
+        remoteTestFlight=true;
+        try{return await (action==='test'?remoteProfiles.test(data):remoteProfiles.smoke(data));}
+        finally{remoteTestFlight=false;}
+      }
       if(action==='save')return remoteProfiles.save(data);
       if(action==='remove')return remoteProfiles.remove(data.id);
       throw new Error('Unbekannte Serverprofilaktion.');

@@ -54,13 +54,22 @@ function persist(file,profiles){
     fs.renameSync(tmp,file);
   }finally{try{fs.unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}
 }
-async function jsonRequest(fetcher,url,token,route){
-  // Fixed discovery routes only. Never follow redirects with credentials.
-  if(!['/v1/me','/v1/capabilities','/v1/models'].includes(route))throw Error('Unbekannte Serverabfrage.');
+const JOB_ID=/^[a-f0-9]{32}$/;
+const MODEL=/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$/;
+function jobPath(id,suffix=''){
+  if(!JOB_ID.test(id||''))throw Error('Ungültige Auftrags-ID.');
+  return '/v1/jobs/'+id+suffix;
+}
+async function jsonRequest(fetcher,url,token,route,{method='GET',body,key}={}){
+  // Never follow redirects or allow arbitrary routes with credentials.
+  const allowed=(method==='GET'&&(['/v1/me','/v1/capabilities','/v1/models'].includes(route)||/^\/v1\/jobs\/[a-f0-9]{32}(?:\/result)?$/.test(route)))||
+    (method==='POST'&&(route==='/v1/jobs'||/^\/v1\/jobs\/[a-f0-9]{32}\/cancel$/.test(route)))||
+    (method==='DELETE'&&/^\/v1\/jobs\/[a-f0-9]{32}$/.test(route));
+  if(!allowed)throw Error('Unbekannte Serverabfrage.');
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
   try{
     let response;
-    try{response=await fetcher(url+route,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',cache:'no-store',credentials:'omit',signal:abort.signal});}
+    try{response=await fetcher(url+route,{method,headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body===undefined?{}:{'Content-Type':'application/json'}),...(key?{'Idempotency-Key':key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',cache:'no-store',credentials:'omit',signal:abort.signal});}
     catch{throw Error('Server nicht erreichbar oder TLS-Zertifikat nicht vertrauenswürdig. Adresse, Netzwerk und Zertifikat prüfen.');}
     if(response.status===401)throw Error('Zugriffstoken ungültig, abgelaufen oder widerrufen.');
     if(response.status===403)throw Error('Zugriffstoken hat nicht die nötigen Berechtigungen.');
@@ -92,6 +101,54 @@ async function discover(fetcher,url,token){
     asr:cap.features?.asr===true,llm:cap.features?.llm===true,diarization:cap.features?.diarization===true,
     live:cap.features?.live===true,models:list,scopes,missingScopes:SCOPES.filter(s=>!scopes.includes(s))};
 }
+class RemoteJobs{
+  constructor(fetcher,url,token){this.fetcher=fetcher;this.url=endpoint(url);this.token=tokenValue(token);}
+  request(route,options){return jsonRequest(this.fetcher,this.url,this.token,route,options);}
+  submitLLM(model,text,key=randomUUID()){
+    if(typeof model!=='string'||!MODEL.test(model)||typeof text!=='string'||!text.trim()||[...text].length>24000||typeof key!=='string'||! /^[A-Za-z0-9_-]{16,128}$/.test(key))
+      throw Error('Ungültiger LLM-Auftrag.');
+    return this.request('/v1/jobs',{method:'POST',body:{type:'llm',model,text},key});
+  }
+  status(id){return this.request(jobPath(id));}
+  result(id){return this.request(jobPath(id,'/result'));}
+  cancel(id){return this.request(jobPath(id,'/cancel'),{method:'POST'});}
+  remove(id){return this.request(jobPath(id),{method:'DELETE'});}
+}
+async function smokeLLM(fetcher,url,token,model,{pause=ms=>new Promise(r=>setTimeout(r,ms)),clock=Date.now,timeout=240000}={}){
+  const discovered=await discover(fetcher,url,token);
+  if(discovered.missingScopes.length)throw Error('Für den Auftragstest sind alle fünf Berechtigungen erforderlich.');
+  const available=discovered.models.filter(m=>m.type==='llm');
+  if(!discovered.llm||!available.length)throw Error('Kein freigegebenes LLM auf dem Server verfügbar.');
+  model=model||available[0].id;
+  if(!available.some(m=>m.id===model))throw Error('Das Testmodell ist nicht verfügbar.');
+  const jobs=new RemoteJobs(fetcher,url,token);
+  const created=await jobs.submitLLM(model,'Dies ist ein synthetischer WinWhisper-Verbindungstest. Antworte mit einem kurzen Begrüßungssatz.');
+  const id=created?.id;
+  jobPath(id);
+  const deadline=clock()+timeout;
+  let terminal=false;
+  try{
+    while(clock()<deadline){
+      const job=await jobs.status(id);
+      if(job.state==='succeeded'){
+        terminal=true;
+        const result=await jobs.result(id);
+        if(result.type!=='llm'||result.model!==model||typeof result.text!=='string'||!result.text.trim())throw Error('Ungültiges LLM-Testergebnis.');
+        return {model,success:true};
+      }
+      if(['failed','cancelled'].includes(job.state)){
+        terminal=true;
+        throw Error('Der Server konnte den synthetischen Auftrag nicht abschließen.');
+      }
+      if(!['queued','running','cancelling'].includes(job.state))throw Error('Unbekannter Auftragsstatus.');
+      await pause(1500);
+    }
+    throw Error('Zeitlimit des Auftragstests erreicht.');
+  }finally{
+    try{if(terminal)await jobs.remove(id);else await jobs.cancel(id);}
+    catch{throw Error('Bereinigung des Testauftrags nicht bestätigt. Bitte Serverdiagnose prüfen. Auftrags-ID: '+id);}
+  }
+}
 class RemoteProfiles{
   constructor({file,storage,fetcher}){this.file=file;this.storage=storage;this.fetcher=fetcher;}
   list(){return {profiles:readProfiles(this.file).map(publicProfile),secureStorage:secureAvailable(this.storage)};}
@@ -121,7 +178,7 @@ class RemoteProfiles{
     return publicProfile(updated);
   }
   remove(id){this.find(id);persist(this.file,readProfiles(this.file).filter(p=>p.id!==id));return true;}
-  async test(data={}){
+  credentials(data={}){
     let url,token;
     if(data.id){
       const p=this.find(data.id);
@@ -129,7 +186,9 @@ class RemoteProfiles{
       if(!data.token&&url!==p.url)throw Error('Bei geänderter Adresse bitte Token erneut eingeben.');
       token=data.token?tokenValue(data.token):this.decrypt(p);
     }else{url=endpoint(data.url);token=tokenValue(data.token);}
-    return discover(this.fetcher,url,token);
+    return {url,token};
   }
+  async test(data={}){const {url,token}=this.credentials(data);return discover(this.fetcher,url,token);}
+  async smoke(data={}){const {url,token}=this.credentials(data);return smokeLLM(this.fetcher,url,token,data.model);}
 }
-module.exports={RemoteProfiles,endpoint,discover,secureAvailable};
+module.exports={RemoteProfiles,RemoteJobs,endpoint,discover,secureAvailable,smokeLLM};

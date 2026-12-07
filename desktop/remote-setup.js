@@ -11,11 +11,12 @@
     '<label class="input-group"><span>Serveradresse</span><input data-remote="url" type="url" maxlength="512" placeholder="https://ki.intern:8443"></label>'+
     '<label class="input-group"><span>Zugriffstoken</span><input data-remote="token" type="password" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Token vom Administrator"></label>'+
     '<p>HTTPS mit gültigem Zertifikat erforderlich; HTTP nur für lokale Tests. Gespeicherte Tokens werden nicht angezeigt. Eine Adressänderung erfordert ein neu eingegebenes Token.</p>'+
-    '<div class="setup-actions"><button class="btn btn-teal" data-remote="test">Verbindung prüfen</button><button class="btn btn-white" data-remote="save">Profil speichern</button><button class="btn btn-white" data-remote="remove">Profil löschen</button></div>'+
+    '<div class="setup-actions"><button class="btn btn-teal" data-remote="test">Verbindung prüfen</button><button class="btn btn-white" data-remote="smoke">LLM-Testauftrag</button><button class="btn btn-white" data-remote="save">Profil speichern</button><button class="btn btn-white" data-remote="remove">Profil löschen</button></div>'+
     '<p data-remote="status" role="status" aria-live="polite"></p><div data-remote="result" class="remote-result"></div>';
   body.prepend(panel);
   const el=key=>panel.querySelector('[data-remote="'+key+'"]');
   let profiles=[],busy=false,secure=false;
+  document.getElementById('runtimeDialog').addEventListener('close',()=>{el('token').value='';});
   const say=value=>{el('status').textContent=value;};
   function renderSelected(){
     const p=profiles.find(p=>p.id===el('profiles').value);
@@ -48,11 +49,16 @@
   }
   async function task(action){
     if(busy)return;busy=true;
-    for(const k of ['profiles','name','url','token','test','save','remove'])el(k).disabled=true;
-    el('result').textContent='';say('Serverprofil wird geprüft …');
+    for(const k of ['profiles','name','url','token','test','smoke','save','remove'])el(k).disabled=true;
+    el('result').textContent='';say(action==='smoke'?'Synthetischer LLM-Auftrag läuft …':'Serverprofil wird geprüft …');
     try{
       const data=values();
       if(action==='test'){showResult(await api.remoteProfile('test',data));say('Verbindung erfolgreich geprüft.');}
+      if(action==='smoke'){
+        if(!window.confirm('Einen synthetischen Testtext an den angegebenen Server senden? Es werden keine Projekt- oder Aufnahmedaten übertragen.')){say('Test abgebrochen.');return;}
+        const r=await api.remoteProfile('smoke',data);
+        say('LLM-Testauftrag erfolgreich und bereinigt · '+r.model);
+      }
       if(action==='save'){const p=await api.remoteProfile('save',data);await refresh(p.id);say('Profil sicher gespeichert.');}
       if(action==='remove'){
         if(!data.id||!window.confirm('Serverprofil und gespeichertes Token auf diesem Rechner löschen?')){say('Nicht gelöscht.');return;}
@@ -60,12 +66,13 @@
       }
     }catch(error){say(String(error.message||error));}
     finally{
-      el('token').value='';busy=false;
-      for(const k of ['profiles','name','url','token','test'])el(k).disabled=false;
+      if(action==='save'||action==='remove')el('token').value='';
+      busy=false;
+      for(const k of ['profiles','name','url','token','test','smoke'])el(k).disabled=false;
       el('save').disabled=!secure;el('remove').disabled=!el('profiles').value;
     }
   }
   el('profiles').addEventListener('change',renderSelected);
-  for(const k of ['test','save','remove'])el(k).addEventListener('click',()=>task(k));
+  for(const k of ['test','smoke','save','remove'])el(k).addEventListener('click',()=>task(k));
   refresh().catch(error=>{say(String(error.message||error));el('save').disabled=true;});
 })();

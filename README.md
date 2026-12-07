@@ -205,3 +205,5 @@ Nach der Installation der Windows-EXE öffnet WinWhisper bei fehlender Laufzeit 
 Das [Docker-Compose-Servergerüst](server/README.md) kann separat unter Linux eingerichtet werden. Eine experimentelle lokale LLM-Job-API und optionaler WhisperX-Batchbetrieb sind verfügbar; Windows-Anbindung ist noch in Arbeit. Kein produktiver Einsatz. Roadmap: #10.
 
 Die Windows-Einrichtung enthält eine Vorschau für zentrale KI-Serverprofile mit Verbindungstest und verschlüsselter Tokenablage. Die Modelle werden bereits abgefragt, jedoch noch nicht für die laufende Studio-Verarbeitung verwendet. HTTPS ist außerhalb von Loopback zwingend; Zertifikate müssen im System vertrauenswürdig sein. Lokale Projekte und KI-Verarbeitung bleiben unverändert.
+
+Der optionale LLM-Testauftrag sendet nach ausdrücklicher Bestätigung ausschließlich einen synthetischen Testtext, fragt den Jobstatus ab, prüft das Ergebnis und löscht den Testjob. Es werden keine Projektdaten übertragen.
