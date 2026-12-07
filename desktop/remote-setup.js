@@ -5,7 +5,7 @@
   const panel=document.createElement('details');
   panel.className='remote-setup';
   panel.innerHTML='<summary>Zentraler KI-Server · Verbindung einrichten (Vorschau)</summary>'+
-    '<p>Serverprofile vorbereiten und Verbindung, Berechtigungen und Modelle prüfen. Eine geöffnete Aufnahme kann nach ausdrücklicher Freigabe serverseitig transkribiert werden. Lokale Projektlaufzeit bleibt erforderlich; nur freigegebene Testdaten verwenden.</p>'+
+    '<p>Serverprofile vorbereiten und Verbindung, Berechtigungen und Modelle prüfen. Eine geöffnete Aufnahme kann nach ausdrücklicher Freigabe serverseitig transkribiert werden. Für serverseitige ASR genügt die schlanke Windows-Projektlaufzeit; nur freigegebene Testdaten verwenden.</p>'+
     '<label class="input-group"><span>Gespeichertes Profil</span><select data-remote="profiles"></select></label>'+
     '<label class="input-group"><span>Profilname</span><input data-remote="name" maxlength="80" placeholder="z. B. Rathaus-KI"></label>'+
     '<label class="input-group"><span>Serveradresse</span><input data-remote="url" type="url" maxlength="512" placeholder="https://ki.intern:8443"></label>'+

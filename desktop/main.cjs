@@ -65,12 +65,13 @@ async function command(action,data={}){
     return recover();
   }
   if(action==='refresh')return recover();
+  if(runtime.mode==='thin'&&action==='transcribe')throw new Error('Serverbetrieb: Bitte unter Einrichtung → Zentraler KI-Server die Remote-Transkription starten.');
   if(!backend.child)throw new Error('Bitte zuerst unter „Einrichtung“ die lokale KI-Laufzeit starten.');
   return backend.request(action,data);
 }
 async function chooseFile(mode,data={}){
   if(fileTransfer||lastState?.busy||lastState?.recording||capture)throw new Error('Bitte zuerst die Aufnahme oder Verarbeitung beenden.');
-  if(!backend.child)throw new Error('Bitte zuerst die lokale KI-Laufzeit einrichten und starten.');
+  if(!backend.child)throw new Error('Bitte zuerst die lokale Projektlaufzeit einrichten und starten.');
   fileTransfer=true;receive({type:'state',data:lastState||emptyState()});
   try {
   const open={audio:['Audio oder Video öffnen',[{name:'Audio / Video',extensions:['wav','mp3','m4a','flac','ogg','opus','aac','wma','aiff','mp4','mkv','webm','mov']},{name:'Alle Dateien',extensions:['*']}]],project:['Projekt öffnen',[{name:'WinWhisper-Projekt',extensions:['json']}]],transcript:['WhisperX-Transkript importieren',[{name:'JSON',extensions:['json']}]]};
@@ -220,7 +221,7 @@ else{
         finally{remoteTestFlight=false;}
       }
       if(action==='transcribe'){
-        if(!backend.child||runtime.mode!=='native')throw new Error('Remote-Transkription benötigt derzeit die native Windows-Projektlaufzeit.');
+        if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Transkription benötigt eine Windows-Projektlaufzeit.');
         if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
         if(!lastState?.project)throw new Error('Bitte zuerst eine Aufnahme oder ein Projekt öffnen.');
         if(lastState.settings?.diarize)throw new Error('Server-Sprechertrennung ist noch nicht verfügbar. Bitte in den Transkriptionseinstellungen deaktivieren.');

@@ -908,6 +908,7 @@
       return;
     }
     if (which === "transcribe") {
+      if(S.platform==='windows-thin'){document.querySelector('[data-open-setup]')?.click();return;}
       if ((await flushEditor()) === false) return;
       return command("transcribe");
     }
