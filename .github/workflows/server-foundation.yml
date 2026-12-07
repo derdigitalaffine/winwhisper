@@ -1,0 +1,41 @@
+name: Server foundation
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-foundation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest server.test_gateway -v
+      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh
+      - name: Validate profiles and repeatability
+        run: |
+          cd server
+          ./bootstrap.sh --profile cpu --no-start
+          docker compose --env-file .env --profile cpu config --quiet
+          docker compose --env-file .env --profile nvidia config --quiet
+          sha256sum .state/discovery.token > /tmp/ww-token-check
+          ./bootstrap.sh --profile cpu --no-start
+          sha256sum -c /tmp/ww-token-check
+      - name: Gateway smoke test
+        run: |
+          cd server
+          docker compose --env-file .env up -d --build --wait gateway
+          ./stack.sh doctor
+      - if: always()
+        run: |
+          cd server
+          if test -f .env; then docker compose --env-file .env down; fi

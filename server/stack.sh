@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd -- "$(dirname -- "$0")"
+die(){ printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
+[[ -f .env && ! -L .env ]] || die "Zuerst ./bootstrap.sh ausführen."
+read_env(){ sed -n "s/^$1=//p" .env | head -n 1; }
+profile="$(read_env WW_PROFILE)"; port="$(read_env WW_PORT)"
+[[ "$profile" == cpu || "$profile" == nvidia ]] || die "Ungültiges Profil."
+[[ "$port" =~ ^[0-9]{1,5}$ ]] || die "Ungültiger Port."
+(( 10#$port >= 1024 && 10#$port <= 65535 )) || die "Ungültiger Port."
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT
+compose=(docker compose --env-file .env --profile "$profile")
+service="ollama-$profile"
+case "${1:-status}" in
+  up)
+    inactive=ollama-nvidia; [[ "$profile" == nvidia ]] && inactive=ollama-cpu
+    docker compose --env-file .env --profile cpu --profile nvidia rm --stop --force "$inactive"
+    "${compose[@]}" up -d --build --wait --wait-timeout 180 gateway "$service";;
+  status) "${compose[@]}" ps;;
+  logs) "${compose[@]}" logs --tail=100 -f "${2:-gateway}";;
+  restart) "${compose[@]}" restart gateway "$service";;
+  down) "${compose[@]}" down;;
+  doctor)
+    docker compose version
+    "${compose[@]}" config --quiet
+    "${compose[@]}" ps
+    WW_CHECK_PORT="$port" python3 - <<'PY'
+import json, os, urllib.request, urllib.error
+from pathlib import Path
+base = "http://127.0.0.1:" + os.environ["WW_CHECK_PORT"]
+token = Path(".state/discovery.token").read_text().strip()
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for route in ("/health/live", "/health/ready", "/v1/capabilities"):
+    request = urllib.request.Request(base + route, headers={"Authorization": "Bearer " + token})
+    try:
+        with opener.open(request, timeout=5) as response:
+            print(route, response.status, json.loads(response.read()))
+    except urllib.error.HTTPError as error:
+        if route == "/health/ready" and error.code == 503:
+            print(route, "503 (expected in foundation stage)")
+        else:
+            raise
+PY
+    ;;
+  models) "${compose[@]}" exec -T "$service" ollama list;;
+  pull)
+    model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
+    "${compose[@]}" exec -T "$service" ollama pull "$model";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL}";;
+esac

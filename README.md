@@ -198,3 +198,8 @@ und [Ollama GPU-Unterstützung](https://docs.ollama.com/gpu).
 ### Geführter Schnellstart unter Windows
 
 Nach der Installation der Windows-EXE öffnet WinWhisper bei fehlender Laufzeit den Einrichtungsdialog. Wähle das gewünschte Whisper-Modell (Small ist der Standard) und klicke **Automatisch einrichten**. Der Schnellstart richtet Python und WhisperX ein, erkennt NVIDIA automatisch mit CPU-Fallback und lädt danach das ausgewählte Modell. Bereits geprüfte Komponenten werden nicht erneut eingerichtet. Internet und mehrere GB freier Speicher sind erforderlich. Der Fortschritt wird anhand realer Schritte und im Einrichtungsprotokoll angezeigt. Ein laufender Modell-Download lässt sich abbrechen; beim erneuten Start werden vorhandene Komponenten wiederverwendet. Ein Fehler bleibt sichtbar und die Einrichtung kann erneut versucht werden. Docker/WSL, manuelle CPU-/GPU-Auswahl, Reparatur, Ollama und weitere Modelle sind unter **Erweiterte Einrichtung und Reparatur** erreichbar. Aufnahmen und Transkriptionen bleiben lokal.
+
+
+## Zentraler KI-Server (Entwicklung)
+
+Das [Docker-Compose-Servergerüst](server/README.md) kann separat unter Linux eingerichtet werden. Remote-Inferenz ist noch nicht verfügbar. Roadmap: #10.

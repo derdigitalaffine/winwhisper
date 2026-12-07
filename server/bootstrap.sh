@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd -- "$(dirname -- "$0")"
+umask 077
+die(){ printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
+profile=""; port=""; start=1
+while (($#)); do
+  case "$1" in
+    --profile) (($# >= 2)) || die "Profil fehlt"; profile="$2"; shift 2;;
+    --port) (($# >= 2)) || die "Port fehlt"; port="$2"; shift 2;;
+    --no-start) start=0; shift;;
+    -h|--help) echo "bootstrap.sh [--profile auto|cpu|nvidia] [--port 8765] [--no-start]"; exit 0;;
+    *) die "Unbekannte Option: $1";;
+  esac
+done
+[[ "$(uname -s)" == Linux ]] || die "Linux erforderlich."
+(( EUID != 0 )) || die "Als normaler Benutzer mit Docker-Zugriff starten."
+for tool in python3 docker flock; do command -v "$tool" >/dev/null || die "$tool fehlt (siehe server/README.md)."; done
+docker compose version >/dev/null || die "Docker Compose v2 fehlt."
+docker info >/dev/null 2>&1 || die "Docker-Daemon oder Benutzerberechtigung prüfen."
+[[ ! -L .state && ! -L .env ]] || die "Symbolische Links sind nicht zulässig."
+mkdir -p .state; chmod 700 .state
+exec 9>.state/bootstrap.lock
+flock -n 9 || die "Eine Einrichtung läuft bereits."
+read_env(){ sed -n "s/^$1=//p" .env 2>/dev/null | head -n 1 || true; }
+if [[ -f .env ]]; then
+  [[ "$(read_env WW_UID)" == "$(id -u)" && "$(read_env WW_GID)" == "$(id -g)" ]] || die "Anderer Installationsbenutzer."
+  profile="${profile:-$(read_env WW_PROFILE)}"
+  port="${port:-$(read_env WW_PORT)}"
+fi
+profile="${profile:-auto}"; port="${port:-8765}"
+[[ "$port" =~ ^[0-9]{1,5}$ ]] || die "Ungültiger Port."
+(( 10#$port >= 1024 && 10#$port <= 65535 )) || die "Port: 1024–65535."
+port="$((10#$port))"
+has_nvidia(){
+  command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1 &&
+    docker info --format '{{json .Runtimes}}' | grep -q '"nvidia"'
+}
+case "$profile" in
+  auto) if has_nvidia; then profile=nvidia; else profile=cpu; fi;;
+  cpu) ;;
+  nvidia) has_nvidia || die "NVIDIA-Treiber oder Container Toolkit fehlt.";;
+  *) die "Profil: auto, cpu oder nvidia.";;
+esac
+for f in .state/discovery.token .state/discovery.sha256; do
+  [[ ! -L "$f" ]] || die "Secret darf kein symbolischer Link sein."
+done
+python3 - <<'PY'
+import hashlib, os, re, secrets
+from pathlib import Path
+token_file = Path(".state/discovery.token")
+hash_file = Path(".state/discovery.sha256")
+if token_file.exists():
+    token = token_file.read_text().strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise SystemExit("Bestehendes Token ungültig.")
+elif hash_file.exists():
+    raise SystemExit("Token fehlt, Hash existiert; Wiederherstellung erforderlich.")
+else:
+    token = secrets.token_urlsafe(32)
+    with token_file.open("x") as f:
+        f.write(token + "\n")
+digest = hashlib.sha256(token.encode()).hexdigest()
+if hash_file.exists() and hash_file.read_text().strip() != digest:
+    raise SystemExit("Token und Hash stimmen nicht überein.")
+if not hash_file.exists():
+    with hash_file.open("x") as f:
+        f.write(digest + "\n")
+os.chmod(token_file, 0o600)
+os.chmod(hash_file, 0o600)
+PY
+tmp="$(mktemp .env.XXXXXX)"
+trap 'rm -f -- "$tmp"' EXIT
+printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" >"$tmp"
+mv -f -- "$tmp" .env
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT
+docker compose --env-file .env --profile "$profile" config --quiet
+printf 'Profil: %s\nGateway: http://127.0.0.1:%s\n' "$profile" "$port"
+if (( start )); then ./stack.sh up; ./stack.sh status; fi
+printf 'Token: server/.state/discovery.token (nicht weitergeben)\nDiagnose: ./stack.sh doctor\nNur Discovery; Inferenz noch nicht verfügbar.\n'
