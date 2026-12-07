@@ -570,9 +570,11 @@
       )
       .join("");
     const selected=$("reportServer").value;
+    ++reportDiscovery;
     const thin=S.platform==='windows-thin', windows=thin||S.platform==='windows-native';
     $("reportServer").replaceChildren(new Option(thin?"Serverprofil auswählen":"Lokal (Ollama)",""));
-    fillReportModels(thin?[]:S.models);
+    fillReportModels([]);
+    showDialog("analysisDialog");
     if(windows&&api?.remoteProfile){
       try{
         const data=await api.remoteProfile("list");
@@ -581,8 +583,7 @@
         else if(thin&&data.profiles.length===1)$("reportServer").value=data.profiles[0].id;
       }catch(error){$("reportServerStatus").textContent=error.message;}
     }
-    await loadReportModels();
-    showDialog("analysisDialog");
+    if($("analysisDialog").open)await loadReportModels();
   }
   function updateReportChoice() {
     document.querySelectorAll("[data-kind]").forEach((b) => {

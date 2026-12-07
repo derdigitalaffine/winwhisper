@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: -r container/requirements-thin-windows.txt
           python tests/test_thin_service.py
-          PYTHONPATH=container python -m unittest server.test_report -v
+          PYTHONPATH=container python -m unittest server.test_report whisperx_studio.test_reports -v
           python tests/test_remote_report.py
       - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh && bash -n server/configure-tls.sh
       - name: Validate profiles and repeatability

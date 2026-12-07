@@ -42,6 +42,7 @@
     const lines=['API '+r.apiVersion+' · '+(r.ready?'Modelldienst bereit':'Noch keine Inferenz bereit'),
       'Serverprofil: '+(r.profile==='nvidia'?'NVIDIA':'CPU'),
       'Spracherkennung: '+(r.asr?'verfügbar':'nicht verfügbar')+' · LLM: '+(r.llm?'verfügbar':'nicht verfügbar'),
+      'Strukturierte Auswertungen: '+(r.reports?'verfügbar':'nicht verfügbar'),
       'Sprechertrennung: '+(r.diarization?'ja':'nein')+' · Live: '+(r.live?'ja':'nein')];
     if(r.missingScopes.length)lines.push('Fehlende Rechte: '+r.missingScopes.join(', '));
     for(const type of ['asr','llm'])lines.push((type==='asr'?'Whisper-Modelle: ':'LLM-Modelle: ')+(r.models.filter(m=>m.type===type).map(m=>m.id).join(', ')||'keine'));
