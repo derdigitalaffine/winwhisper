@@ -37,6 +37,9 @@ class Store:
                 kind TEXT NOT NULL DEFAULT 'llm')""")
             if "kind" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'llm'")
+            if "owner" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'")
+            db.execute("CREATE INDEX IF NOT EXISTS jobs_owner_state ON jobs(owner,state)")
             # One gateway holds the instance lock. Never silently rerun uncertain work.
             db.execute("""UPDATE jobs SET state=CASE WHEN state='cancelling'
                 THEN 'cancelled' ELSE 'failed' END, error=CASE WHEN state='cancelling'
@@ -90,13 +93,16 @@ class Store:
                 "model": row["model"], "created_at": row["created"],
                 "updated_at": row["updated"], "error": row["error"]}
 
-    def _get(self, db, job):
+    def _get(self, db, job, owner=None):
         row = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
-        if row is None:
+        if row is None or (owner is not None and row["owner"] != owner):
             raise JobError(404, "job_not_found")
         return row
 
-    def submit(self, payload, idem, audio=None):
+    def submit(self, payload, idem, audio=None, owner="local"):
+        # Keep legacy keys compatible; namespace new credentials by stable owner.
+        if owner != "local":
+            idem = owner + ":" + idem
         raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha256(raw.encode()).hexdigest()
         with self.transaction() as db:
@@ -108,28 +114,29 @@ class Store:
                 return self.public(row), False
             total = db.execute("SELECT count(*) FROM jobs").fetchone()[0]
             active = db.execute("SELECT count(*) FROM jobs WHERE state NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
-            if total >= MAX_JOBS or active >= MAX_ACTIVE:
+            own_active = db.execute("SELECT count(*) FROM jobs WHERE owner=? AND state NOT IN ('succeeded','failed','cancelled')", (owner,)).fetchone()[0]
+            if total >= MAX_JOBS or active >= MAX_ACTIVE or (owner != "local" and own_active >= 4):
                 raise JobError(429, "queue_full")
             job = uuid.uuid4().hex
             now = self.clock()
             if (payload["type"] == "asr") != (audio is not None):
                 raise JobError(400, "audio_required")
-            db.execute("""INSERT INTO jobs(id,idem,digest,state,model,payload,created,updated,kind)
-                VALUES(?,?,?,'queued',?,?,?,?,?)""",
-                       (job, idem, digest, payload["model"], raw, now, now, payload["type"]))
+            db.execute("""INSERT INTO jobs(id,idem,digest,state,model,payload,created,updated,kind,owner)
+                VALUES(?,?,?,'queued',?,?,?,?,?,?)""",
+                       (job, idem, digest, payload["model"], raw, now, now, payload["type"], owner))
             if audio is not None:
                 os.replace(audio, self.audio_path(job))
             return self.public(self._get(db, job)), True
 
-    def status(self, job):
+    def status(self, job, owner=None):
         with self.transaction() as db:
             self._purge(db)
-            return self.public(self._get(db, job))
+            return self.public(self._get(db, job, owner))
 
-    def result(self, job):
+    def result(self, job, owner=None):
         with self.transaction() as db:
             self._purge(db)
-            row = self._get(db, job)
+            row = self._get(db, job, owner)
             if row["state"] != "succeeded":
                 raise JobError(409, "result_not_available")
             return json.loads(row["result"])
@@ -156,20 +163,20 @@ class Store:
                 (state, json.dumps(result, ensure_ascii=False) if state == "succeeded" else None,
                  error if state == "failed" else None, self.clock(), job))
 
-    def cancel(self, job):
+    def cancel(self, job, owner=None):
         with self.transaction() as db:
             self._purge(db)
-            row = self._get(db, job)
+            row = self._get(db, job, owner)
             if row["state"] == "queued":
                 db.execute("UPDATE jobs SET state='cancelled',payload=NULL,updated=? WHERE id=?", (self.clock(), job))
             elif row["state"] == "running":
                 db.execute("UPDATE jobs SET state='cancelling',payload=NULL,updated=? WHERE id=?", (self.clock(), job))
-            return self.public(self._get(db, job))
+            return self.public(self._get(db, job, owner))
 
-    def delete(self, job):
+    def delete(self, job, owner=None):
         with self.transaction() as db:
             self._purge(db)
-            row = self._get(db, job)
+            row = self._get(db, job, owner)
             if row["state"] not in TERMINAL:
                 raise JobError(409, "job_active")
             db.execute("DELETE FROM jobs WHERE id=?", (job,))

@@ -15,7 +15,7 @@ RUN python3 -m venv /opt/venv && \
 COPY --from=engine whisperx_cli.py ./
 COPY --from=engine whisperx_studio ./whisperx_studio
 WORKDIR /app
-COPY __init__.py app.py jobs.py llm.py asr.py /app/server/
+COPY __init__.py app.py jobs.py llm.py asr.py auth.py /app/server/
 USER 65532:65532
 EXPOSE 8765
 CMD ["python", "-m", "server.app"]

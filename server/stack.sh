@@ -23,6 +23,7 @@ case "${1:-status}" in
     inactive=ollama-nvidia; [[ "$profile" == nvidia ]] && inactive=ollama-cpu
     docker compose --env-file .env --profile cpu --profile nvidia rm --stop --force "$inactive"
     "${compose[@]}" up -d --build --wait --wait-timeout 180 gateway "$service";;
+  tokens) shift; PYTHONPATH=.. python3 -m server.auth "$@";;
   status) "${compose[@]}" ps;;
   logs) "${compose[@]}" logs --tail=100 -f "${2:-gateway}";;
   restart) "${compose[@]}" restart gateway "$service";;
@@ -63,5 +64,5 @@ PY
   pull)
     model="${2:-}"; [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$ ]] || die "Modell-ID erforderlich."
     "${compose[@]}" exec -T "$service" ollama pull "$model";;
-  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]|test-asr WAV [MODEL] [LANG]}";;
+  *) die "Aufruf: $0 {up|status|logs [service]|restart|down|doctor|models|pull MODEL|pull-asr MODEL|test-llm [MODEL]|test-asr WAV [MODEL] [LANG]|tokens COMMAND}";;
 esac

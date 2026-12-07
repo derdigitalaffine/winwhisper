@@ -6,3 +6,4 @@
 !llm.py
 !asr.py
 !Dockerfile.asr
+!auth.py

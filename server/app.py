@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from .jobs import JobError, Store
 from .llm import Ollama, Worker, validate
 from .asr import WhisperX, receive_audio, MODELS, LANGUAGES
+from .auth import Auth
 
 MAX_BODY = 192 * 1024
 JOB_ROUTE = re.compile(r"/v1/jobs/([a-f0-9]{32})(?:/(result|cancel))?")
@@ -29,8 +30,8 @@ def load_hash(path):
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, token_hash, store=None, provider=None, asr=None):
-        self.token_hash = token_hash
+    def __init__(self, address, token_hash, store=None, provider=None, asr=None, registry=None):
+        self.auth = Auth(token_hash, registry)
         self.store = store
         self.provider = provider
         self.asr = asr
@@ -111,14 +112,23 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         self.close_connection = True
 
-    def authorized(self):
+    def principal(self):
         values = self.headers.get_all("Authorization", [])
         if len(values) != 1:
-            return False
+            return None
         scheme, _, token = values[0].partition(" ")
-        return (scheme.lower() == "bearer" and
-                bool(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", token)) and
-                hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), self.server.token_hash))
+        if scheme.lower() != "bearer":
+            return None
+        try:
+            principal = self.server.auth.authenticate(token)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise JobError(503, "auth_unavailable") from None
+        return principal
+
+    @staticmethod
+    def require(principal, scope):
+        if scope not in principal.scopes:
+            raise JobError(403, "scope_required")
 
     def body(self):
         lengths = self.headers.get_all("Content-Length", [])
@@ -146,10 +156,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.command in ("GET", "HEAD") and path == "/health/ready":
                 ready = bool(self.server.models() or self.server.asr_models())
                 return self.reply(200 if ready else 503, {"status": "ready" if ready else "not_ready"})
-            if not self.authorized():
+            principal = self.principal()
+            if principal is None:
                 return self.reply(401, {"code": "unauthorized"})
+            if path == "/v1/me" and self.command in ("GET", "HEAD"):
+                return self.reply(200, {"owner": principal.owner, "scopes": sorted(principal.scopes)})
             if self.command in ("GET", "HEAD"):
                 if path in ("/v1/capabilities", "/v1/models"):
+                    self.require(principal, "models:read")
                     models = self.server.models()
                     asr = self.server.asr_models()
                     ready = bool(models or asr)
@@ -162,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                         "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
                         "features": {"asr": bool(asr), "llm": bool(models), "diarization": False, "live": False}})
             if self.command == "POST" and path == "/v1/jobs":
+                self.require(principal, "jobs:submit")
                 if self.server.store is None:
                     raise JobError(501, "inference_not_implemented")
                 if not self.server.worker or not self.server.worker.thread.is_alive():
@@ -173,9 +188,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Model must be configured; the worker checks actual installation.
                 if payload["model"] not in self.server.provider.allowed:
                     raise JobError(400, "model_not_allowed")
-                job, created = self.server.store.submit(payload, keys[0])
+                job, created = self.server.store.submit(payload, keys[0], owner=principal.owner)
                 return self.reply(202 if created else 200, job)
             if self.command == "POST" and path == "/v1/jobs/asr":
+                self.require(principal, "jobs:submit")
                 if self.server.store is None or not self.server.asr:
                     raise JobError(501, "asr_not_enabled")
                 if not self.server.worker.thread.is_alive():
@@ -201,9 +217,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise JobError(409, "asr_model_unavailable")
                 temp = receive_audio(self.rfile, int(length), digest, self.server.store)
                 try:
+                    # A token may have been revoked during a long upload.
+                    current = self.principal()
+                    if current is None or current.owner != principal.owner:
+                        raise JobError(401, "unauthorized")
+                    self.require(current, "jobs:submit")
                     job, created = self.server.store.submit(
                         {"type": "asr", "model": model, "language": language, "sha256": digest},
-                        keys[0], audio=temp)
+                        keys[0], audio=temp, owner=principal.owner)
                     return self.reply(202 if created else 200, job)
                 finally:
                     temp.unlink(missing_ok=True)
@@ -211,14 +232,17 @@ class Handler(BaseHTTPRequestHandler):
             if match and self.server.store is not None:
                 job, sub = match.groups()
                 if self.command in ("GET", "HEAD"):
+                    self.require(principal, "jobs:read")
                     if sub == "result":
-                        return self.reply(200, self.server.store.result(job))
+                        return self.reply(200, self.server.store.result(job, owner=principal.owner))
                     if sub is None:
-                        return self.reply(200, self.server.store.status(job))
+                        return self.reply(200, self.server.store.status(job, owner=principal.owner))
                 if self.command == "POST" and sub == "cancel":
-                    return self.reply(200, self.server.store.cancel(job))
+                    self.require(principal, "jobs:cancel")
+                    return self.reply(200, self.server.store.cancel(job, owner=principal.owner))
                 if self.command == "DELETE" and sub is None:
-                    self.server.store.delete(job)
+                    self.require(principal, "jobs:delete")
+                    self.server.store.delete(job, owner=principal.owner)
                     return self.reply(200, {"deleted": True})
             return self.reply(404, {"code": "not_found"})
         except JobError as exc:
@@ -243,6 +267,6 @@ if __name__ == "__main__":
         llm = Ollama(allowed)
         asr = WhisperX(os.environ.get("WW_PROFILE", "cpu"), llm) if os.environ.get("WW_ASR_ENABLED") == "1" else None
         with Gateway(("0.0.0.0", 8765), load_hash("/run/secrets/discovery_hash"),
-                     Store(data / "jobs.sqlite3"), llm, asr) as server:
+                     Store(data / "jobs.sqlite3"), llm, asr, registry="/run/auth/keys.json") as server:
             print("WinWhisper LLM preview gateway started.", flush=True)
             server.serve_forever()

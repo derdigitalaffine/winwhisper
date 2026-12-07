@@ -25,8 +25,21 @@ docker info >/dev/null 2>&1 || die "Docker-Daemon oder Benutzerberechtigung prü
 mkdir -p .state; chmod 700 .state
 [[ ! -L .state/jobs ]] || die "Job-Verzeichnis darf kein symbolischer Link sein."
 mkdir -p .state/jobs; chmod 700 .state/jobs
+[[ ! -L .state/auth ]] || die "Auth-Verzeichnis darf kein symbolischer Link sein."
+mkdir -p .state/auth; chmod 700 .state/auth
 exec 9>.state/bootstrap.lock
 flock -n 9 || die "Eine Einrichtung läuft bereits."
+python3 - <<'PY'
+from pathlib import Path
+import os
+path = Path(".state/auth/keys.json")
+if path.is_symlink():
+    raise SystemExit("Token-Registry darf kein symbolischer Link sein.")
+if not path.exists():
+    with path.open("x", encoding="utf-8") as f:
+        f.write('{"version":1,"keys":[]}\n')
+os.chmod(path, 0o600)
+PY
 read_env(){ sed -n "s/^$1=//p" .env 2>/dev/null | head -n 1 || true; }
 if [[ -f .env ]]; then
   [[ "$(read_env WW_UID)" == "$(id -u)" && "$(read_env WW_GID)" == "$(id -g)" ]] || die "Anderer Installationsbenutzer."
