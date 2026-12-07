@@ -64,3 +64,26 @@ test('AudioWorklet resampling preserves counts over render-quanta boundaries',()
     assert.equal(messages.at(-1).type,'flushed');
   }
 });
+
+test('audio stream URLs round-trip reserved characters without query or fragment',t=>{
+  const f=new WorkspaceFiles(temp(t));
+  const logical='/data/projects/Sitzung ü % #/preview.wav';
+  const file='file:///data/projects/Sitzung%20%C3%BC%20%25%20%23/preview.wav';
+  const url=new URL(f.streamURL(file));
+  assert.equal(url.host,'audio');assert.equal(url.search,'');assert.equal(url.hash,'');
+  assert.equal(decodeURIComponent(url.pathname),logical);
+  assert.equal(f.host(decodeURIComponent(url.pathname)),f.host(logical));
+});
+test('WAV repair fixes inconsistent header sizes and removes incomplete samples only',t=>{
+  const dir=temp(t),a=path.join(dir,'partial.wav'),b=path.join(dir,'stale.wav');
+  const h=header(4);h.writeUInt32LE(2,40);
+  fs.writeFileSync(a,Buffer.concat([header(4),Buffer.from([1,2,3,4,5])]));
+  fs.writeFileSync(b,Buffer.concat([h,Buffer.from([6,7,8,9])]));
+  assert.deepEqual(repairRecordings(dir).sort(),[a,b].sort());
+  for(const [file,samples] of [[a,[1,2,3,4]],[b,[6,7,8,9]]]){
+    const data=fs.readFileSync(file);
+    assert.equal(data.readUInt32LE(4),40);assert.equal(data.readUInt32LE(40),4);
+    assert.deepEqual([...data.subarray(44)],samples);
+  }
+  assert.deepEqual(repairRecordings(dir),[]);
+});
