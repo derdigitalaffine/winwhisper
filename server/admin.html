@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WinWhisper · Serververwaltung</title><link rel="stylesheet" href="/admin.css"><script src="/admin.js" defer></script></head>
+<body><header><strong>WINWHISPER <small>SERVER</small></strong><span>Lokale Administration · Entwicklungsvorschau</span></header>
+<main><section id="login"><h1>Serververwaltung</h1><p>Separates Administrator-Token vom Server. Kein Arbeitsplatz-Token.</p><form id="loginForm"><label>Admin-Token<input id="token" type="password" autocomplete="off" required></label><button>Verbinden</button></form></section>
+<p id="message" role="status" aria-live="polite"></p>
+<div id="dashboard" hidden><div class="top"><div><h1>Betriebsübersicht</h1><p>Keine Transkripte oder Auftragsergebnisse in der Administration.</p></div><div><button id="refresh">Aktualisieren</button> <button id="logout" class="secondary">Abmelden</button></div></div>
+<div class="metrics" id="metrics"></div>
+<section><h2>Modellverwaltung</h2><p>Installierte und freigegebene Modelle. Downloads sind explizit und können mehrere GB beanspruchen.</p><div id="models"></div><p id="download" role="status"></p></section>
+<section><h2>Arbeitsplatz-Zugänge</h2><form id="issueForm"><label>Bezeichnung<input id="label" required pattern="[A-Za-z0-9_.-]{1,64}" placeholder="arbeitsplatz-01"></label><label>Gültigkeit (Tage)<input id="days" type="number" min="1" max="365" value="90" required></label><fieldset id="scopes"><legend>Berechtigungen</legend></fieldset><button>Token erstellen</button></form><div id="newToken" hidden><p>Einmalige Anzeige – sicher übergeben, nicht weiterleiten.</p><output id="secret"></output> <button id="clearSecret" class="secondary">Ausblenden</button></div><div class="scroll"><table><thead><tr><th>Bezeichnung</th><th>Status</th><th>Ablauf</th><th>Rechte</th><th>Aktionen</th></tr></thead><tbody id="tokens"></tbody></table></div></section>
+<section><h2>Auftragsmonitor</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Typ</th><th>Modell</th><th>Status</th><th>Erstellt</th></tr></thead><tbody id="jobs"></tbody></table></div></section>
+<section><h2>Systemdiagnostik</h2><div id="gpu"></div><h3>Compose-Dienste</h3><pre id="services"></pre><h3>Konfiguration</h3><pre id="config"></pre><p>Änderungen an Hardwareprofil, Allowlist und TLS über Bootstrap/CLI; keine freien Shellbefehle im Browser.</p></section>
+</div></main></body></html>
