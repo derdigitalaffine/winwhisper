@@ -17,3 +17,14 @@ test('setup exposes selectable Tiny and removable Whisper models',()=>{
   assert(source.includes('unvollständiger lokaler Cache'));
   assert(source.includes('Downloadfortschritt'));
 });
+
+test('guided setup keeps recommended one-click flow, optional advanced settings and download cancellation',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../desktop/setup.js'),'utf8');
+  assert(source.includes('id="setupQuickStart"'));
+  assert(source.includes('id="setupAdvanced"'));
+  assert(source.includes('id="setupCancelDownload"'));
+  assert(source.includes("api.setup('system',{action:'whisperx',device:'auto'})"));
+  assert(source.includes("if(!currentWhisperInfo().installed)"));
+  assert(source.includes("await api.command('cancel')"));
+  assert(source.includes("if(taskError)$('setupSummary').textContent=taskError"));
+});

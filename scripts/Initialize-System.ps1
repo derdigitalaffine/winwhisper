@@ -27,6 +27,10 @@ function Ensure-WhisperPython {
   }
   if (-not (Test-Path -LiteralPath $requirements)) { throw 'Die WhisperX-Requirements-Datei wurde im Installationspaket nicht gefunden.' }
 
+  Write-Output 'Schritt 1/4: Python 3.12 und lokale Umgebung prüfen.'
+  # Allow slow connections and reuse the normal pip download cache on retry.
+  $env:PIP_DEFAULT_TIMEOUT = '120'
+  $env:PIP_RETRIES = '5'
   # Never announce a partially installed/failed runtime as ready.
   Remove-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
 
@@ -65,7 +69,8 @@ function Ensure-WhisperPython {
         if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
           throw 'Python 3.12 x64 fehlt und winget ist nicht vorhanden. Bitte Python 3.12 x64 installieren.'
         }
-        & winget.exe install --id Python.Python.3.12 --exact --source winget --scope user --silent --accept-source-agreements --accept-package-agreements
+        Write-Output 'Python 3.12 fehlt und wird automatisch für dein Benutzerkonto installiert.'
+        & winget.exe install --id Python.Python.3.12 --exact --source winget --scope user --silent --disable-interactivity --accept-source-agreements --accept-package-agreements
         if ($LASTEXITCODE -notin @(0,3010,-1978335189)) { throw "Python-Installation fehlgeschlagen: $LASTEXITCODE" }
       }
     }
@@ -80,6 +85,7 @@ function Ensure-WhisperPython {
   & $pythonExe -m pip install --disable-pip-version-check --no-input --upgrade pip
   if ($LASTEXITCODE -ne 0) { throw 'Pip-Upgrade für die lokale Python-Umgebung fehlgeschlagen.' }
 
+  Write-Output 'Schritt 2/4: Hardware erkennen und passende KI-Bibliotheken installieren.'
   $torchPackages = @('torch==2.8.0','torchaudio==2.8.0','torchvision==0.23.0')
   # GUI launches may not inherit the updated NVIDIA PATH.
   $smi = @('nvidia-smi.exe', (Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'))
@@ -109,8 +115,10 @@ function Ensure-WhisperPython {
     if ($LASTEXITCODE -ne 0) { throw 'Installation von PyTorch für die lokale CPU-Umgebung fehlgeschlagen.' }
   }
 
+  Write-Output 'Schritt 3/4: WhisperX und weitere Bibliotheken installieren.'
   & $pythonExe -m pip install --disable-pip-version-check --no-input --upgrade -r $requirements
   if ($LASTEXITCODE -ne 0) { throw 'Installation der WhisperX-Requirements für die lokale Umgebung fehlgeschlagen.' }
+  Write-Output 'Schritt 4/4: Installation und Hardware-Beschleunigung prüfen.'
   $selfTest = 'from whisperx_studio.gpu_runtime import prepare_cuda; prepare_cuda(); import imageio_ffmpeg,torch,ctranslate2,faster_whisper,whisperx; print("native-ok")'
   & $pythonExe -c $selfTest
   if ($LASTEXITCODE -ne 0) { throw 'Der WhisperX-Selbsttest nach der Einrichtung ist fehlgeschlagen.' }

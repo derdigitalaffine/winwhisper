@@ -14,7 +14,7 @@ app.setName('WinWhisper Studio');
 if(process.platform==='win32')app.setAppUserModelId('de.local.winwhisper.studio');
 const TRUSTED='winwhisper://app/index.html';
 protocol.registerSchemesAsPrivileged([{scheme:'winwhisper',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
-let win,runtime,gpuDiagnostics,backend,files,lastState=null,capture=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false;
+let win,runtime,gpuDiagnostics,backend,files,lastState=null,capture=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false,systemSetupFlight=null;
 const resourceRoot=()=>app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..');
 const allowed=new Set(['init','refresh','logs','cancel','waveform','settings','transcribe','generate','setup_speakers','metadata','update_segment','speakers','cut','trim','undo','model_pull','warmup_asr','remove_asr']);
 
@@ -139,7 +139,9 @@ async function systemAction(action,options={}){
     if(!['auto','cpu','gpu'].includes(device))throw new Error('Ungültiger Gerätemodus.');
     args.push('-Device',device);
   }
-  return run('powershell.exe',args,{timeout:30*60*1000,onLine:data=>send({type:'setup_log',data})});
+  if(systemSetupFlight)throw new Error('Eine Windows-Einrichtung läuft bereits.');
+  systemSetupFlight=run('powershell.exe',args,{timeout:120*60*1000,onLine:data=>send({type:'setup_log',data})});
+  try{return await systemSetupFlight;}finally{systemSetupFlight=null;}
 }
 async function finishClose(){
   if(quitting)return;quitting=true;clearTimeout(closeTimer);
@@ -155,6 +157,10 @@ function makeWindow(){
   win.on('ready-to-show',()=>win.show());
   win.on('close',async event=>{
     if(quitting)return;event.preventDefault();if(closing)return;closing=true;
+    if(systemSetupFlight){
+      await dialog.showMessageBox(win,{type:'info',message:'Die Windows-Einrichtung läuft noch.',detail:'Bitte schließe WinWhisper erst nach Abschluss der Installation. So bleibt die lokale Umgebung konsistent.',buttons:['Zurück zur Einrichtung']});
+      closing=false;return;
+    }
     if(fileTransfer||runtime.flight||lastState?.busy||lastState?.recording||capture){
       const response=await dialog.showMessageBox(win,{type:'question',message:'Laufende Aufnahme oder Verarbeitung beenden und schließen?',detail:'Originalaufnahmen und gespeicherte Projekte bleiben erhalten.',buttons:['Weiterarbeiten','Beenden und schließen'],defaultId:0,cancelId:0});
       if(response.response!==1){closing=false;return;}
@@ -204,6 +210,7 @@ else{
     ipcMain.handle('studio:setup',async(e,action,data={})=>{
       checkSender(e);
       if(action==='status')return runtime.inspect();
+      if(systemSetupFlight&&action!=='workspace')throw new Error('Die Windows-Einrichtung läuft bereits.');
       if(action==='select'){
         if(fileTransfer||lastState?.busy||lastState?.recording||capture)throw new Error('Bitte laufende Arbeit zuerst beenden.');
         if(backend.child)await backend.restart();
