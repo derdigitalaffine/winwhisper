@@ -1,12 +1,20 @@
-"""Discovery-only gateway. No inference or user payloads accepted."""
+"""Loopback development gateway with a bounded persistent LLM queue."""
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from .jobs import JobError, Store
+from .llm import Ollama, Worker, validate
+
+MAX_BODY = 192 * 1024
+JOB_ROUTE = re.compile(r"/v1/jobs/([a-f0-9]{32})(?:/(result|cancel))?")
+IDEMPOTENCY = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 
 def load_hash(path):
@@ -19,14 +27,53 @@ def load_hash(path):
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, token_hash):
+    def __init__(self, address, token_hash, store=None, provider=None):
         self.token_hash = token_hash
+        self.store = store
+        self.provider = provider
+        self.worker = Worker(store, provider) if store is not None and provider is not None else None
+        self.slots = threading.BoundedSemaphore(16)
         super().__init__(address, Handler)
+        if self.worker:
+            self.worker.thread.start()
 
     def get_request(self):
         sock, address = super().get_request()
         sock.settimeout(10)
         return sock, address
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+    def handle_error(self, request, address):
+        pass  # Avoid payload fragments in request exception logs.
+
+    def server_close(self):
+        if self.worker:
+            self.worker.stop.set()
+            self.worker.thread.join(timeout=2)
+        super().server_close()
+
+    def models(self):
+        if not self.worker or not self.worker.thread.is_alive():
+            return []
+        try:
+            return self.provider.models()
+        except Exception:
+            return []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -34,10 +81,10 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def log_message(self, *_):
-        pass  # No paths, headers or payloads in logs.
+        pass
 
     def reply(self, status, value):
-        data = json.dumps(value).encode()
+        data = json.dumps(value, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
@@ -45,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         if status == 401:
             self.send_header("WWW-Authenticate", "Bearer")
+        if status == 429:
+            self.send_header("Retry-After", "5")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         if self.command != "HEAD":
@@ -58,37 +107,86 @@ class Handler(BaseHTTPRequestHandler):
         scheme, _, token = values[0].partition(" ")
         return (scheme.lower() == "bearer" and
                 bool(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", token)) and
-                hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(),
-                                    self.server.token_hash))
+                hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), self.server.token_hash))
 
-    def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/health/live":
-            return self.reply(200, {"status": "alive"})
-        if path == "/health/ready":
-            return self.reply(503, {"status": "not_ready", "reason": "workers_not_implemented"})
-        if not self.authorized():
-            return self.reply(401, {"code": "unauthorized"})
-        if path == "/v1/capabilities":
-            return self.reply(200, {"api_version": "1.0", "stage": "foundation",
-                "inference_ready": False, "job_types": [],
-                "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
-                "features": {"asr": False, "llm": False, "diarization": False, "live": False}})
-        if path == "/v1/models":
-            return self.reply(200, {"models": [], "inference_ready": False})
-        return self.reply(404, {"code": "not_found"})
+    def body(self):
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not lengths[0].isdigit():
+            raise JobError(400, "invalid_content_length")
+        length = int(lengths[0])
+        if length > MAX_BODY:
+            raise JobError(413, "payload_too_large")
+        if self.headers.get_content_type() != "application/json":
+            raise JobError(415, "json_required")
+        try:
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError()
+            return json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError, RecursionError):
+            raise JobError(400, "invalid_json") from None
 
-    do_HEAD = do_GET
+    def dispatch(self):
+        try:
+            path = urlsplit(self.path).path
+            if self.command in ("GET", "HEAD") and path == "/health/live":
+                return self.reply(200, {"status": "alive"})
+            if self.command in ("GET", "HEAD") and path == "/health/ready":
+                ready = bool(self.server.models())
+                return self.reply(200 if ready else 503, {"status": "ready" if ready else "not_ready"})
+            if not self.authorized():
+                return self.reply(401, {"code": "unauthorized"})
+            if self.command in ("GET", "HEAD"):
+                if path in ("/v1/capabilities", "/v1/models"):
+                    models = self.server.models()
+                    ready = bool(models)
+                    if path == "/v1/models":
+                        return self.reply(200, {"models": [{"id": m, "type": "llm"} for m in models],
+                                                "inference_ready": ready})
+                    return self.reply(200, {"api_version": "1.0", "stage": "llm_preview" if self.server.worker else "foundation",
+                        "inference_ready": ready, "job_types": ["llm"] if ready else [],
+                        "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
+                        "features": {"asr": False, "llm": ready, "diarization": False, "live": False}})
+            if self.command == "POST" and path == "/v1/jobs":
+                if self.server.store is None:
+                    raise JobError(501, "inference_not_implemented")
+                keys = self.headers.get_all("Idempotency-Key", [])
+                if len(keys) != 1 or not IDEMPOTENCY.fullmatch(keys[0]):
+                    raise JobError(400, "idempotency_key_required")
+                payload = validate(self.body())
+                # Model must be configured; the worker checks actual installation.
+                if payload["model"] not in self.server.provider.allowed:
+                    raise JobError(400, "model_not_allowed")
+                job, created = self.server.store.submit(payload, keys[0])
+                return self.reply(202 if created else 200, job)
+            match = JOB_ROUTE.fullmatch(path)
+            if match and self.server.store is not None:
+                job, sub = match.groups()
+                if self.command in ("GET", "HEAD"):
+                    if sub == "result":
+                        return self.reply(200, self.server.store.result(job))
+                    if sub is None:
+                        return self.reply(200, self.server.store.status(job))
+                if self.command == "POST" and sub == "cancel":
+                    return self.reply(200, self.server.store.cancel(job))
+                if self.command == "DELETE" and sub is None:
+                    self.server.store.delete(job)
+                    return self.reply(200, {"deleted": True})
+            return self.reply(404, {"code": "not_found"})
+        except JobError as exc:
+            return self.reply(exc.status, {"code": exc.code})
 
-    def do_POST(self):
-        if not self.authorized():
-            return self.reply(401, {"code": "unauthorized"})
-        return self.reply(501, {"code": "inference_not_implemented"})
-
-    do_PUT = do_PATCH = do_DELETE = do_POST
+    do_GET = do_HEAD = do_POST = do_DELETE = do_PUT = do_PATCH = dispatch
 
 
 if __name__ == "__main__":
-    with Gateway(("0.0.0.0", 8765), load_hash("/run/secrets/discovery_hash")) as server:
-        print("Discovery gateway started; inference disabled.", flush=True)
-        server.serve_forever()
+    os.umask(0o077)
+    data = Path("/var/lib/winwhisper")
+    # SQLite startup recovery assumes a single gateway process per storage directory.
+    with (data / "instance.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        allowed = [m.strip() for m in os.environ.get("WW_LLM_MODELS", "gemma4:e2b,qwen3:14b-q4_K_M").split(",") if m.strip()]
+        with Gateway(("0.0.0.0", 8765), load_hash("/run/secrets/discovery_hash"),
+                     Store(data / "jobs.sqlite3"), Ollama(allowed)) as server:
+            print("WinWhisper LLM preview gateway started.", flush=True)
+            server.serve_forever()

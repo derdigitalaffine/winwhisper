@@ -5,6 +5,9 @@ services:
     user: "${WW_UID:?Run bootstrap.sh}:${WW_GID:?Run bootstrap.sh}"
     environment:
       WW_PROFILE: "${WW_PROFILE:-cpu}"
+      WW_LLM_MODELS: "${WW_LLM_MODELS:-gemma4:e2b,qwen3:14b-q4_K_M}"
+    volumes:
+      - ./.state/jobs:/var/lib/winwhisper
     ports:
       - "127.0.0.1:${WW_PORT:-8765}:8765"
     secrets: [discovery_hash]

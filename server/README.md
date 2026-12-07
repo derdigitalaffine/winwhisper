@@ -1,9 +1,8 @@
 # WinWhisper Server – Entwicklungsgerüst
 
-Bezug #10, #11, #12, #24. **Noch kein produktiver Inferenzdienst.**
+Bezug #10, #11, #12, #24. **Experimenteller LLM-Dienst, kein produktiver Inferenzdienst.**
 Der Stack startet einen Discovery-Gateway und Ollama (CPU oder NVIDIA).
-WhisperX-Worker, Queue, Auftrags-API, Mandantentrennung und Windows-Anbindung folgen.
-Readiness meldet deshalb bewusst 503, Docker-Liveness ist davon getrennt.
+WhisperX-Worker, Mandantentrennung und Windows-Anbindung folgen. Eine persistente, begrenzte SQLite-Warteschlange und ein serieller Ollama-Worker ermöglichen erste LLM-Aufträge. Readiness ist 503, bis ein zugelassenes Modell installiert ist.
 
 ## Voraussetzungen
 Linux, Docker Engine mit Compose v2 (inkl. up --wait), Python 3, util-linux (flock).
@@ -56,7 +55,17 @@ Für Tests vom Arbeitsplatz: ssh -L 8765:127.0.0.1:8765 BENUTZER@SERVER.
 Produktiver Zugriff erfordert TLS-Reverse-Proxy, individuelle Authentifizierung,
 Limits und Sicherheitsreview. Nicht einfach auf 0.0.0.0 veröffentlichen.
 
-API: GET /health/live (200), /health/ready (503), /v1/capabilities und
-/v1/models (Bearer-Token), POST /v1/jobs (501, keine Scheinaufträge).
+API: GET /health/live, /health/ready, /v1/capabilities, /v1/models und versionierte Job-Endpunkte (siehe unten).
 Keine echten Verwaltungsdaten verwenden. Tests aus Repo-Wurzel:
 python3 -m unittest server.test_gateway -v.
+
+
+## Experimentelle LLM-API
+
+Nur Testdaten, ein gemeinsames Discovery-Token, Loopback/SSH-Tunnel. Keine individuelle Autorisierung oder produktive TLS-Freigabe. Standard-Allowlist: gemma4:e2b und qwen3:14b-q4_K_M. Installiere bewusst eines davon mit ./stack.sh pull gemma4:e2b. Andere Modelle erfordern administrative Compose-Konfiguration. Der Gateway spricht ausschließlich den internen Ollama-Dienst an.
+
+POST /v1/jobs mit Bearer-Token, Content-Type application/json und eindeutigem Idempotency-Key (16–128 ASCII-Buchstaben/Ziffern/Unterstrich/Bindestrich):
+
+    {"type":"llm","model":"gemma4:e2b","text":"Fasse diesen synthetischen Testtext zusammen."}
+
+GET /v1/jobs/{id} liefert Status; GET /v1/jobs/{id}/result das Ergebnis (nur succeeded). POST /v1/jobs/{id}/cancel bricht wartende Jobs sofort ab. Laufende Jobs werden cancelling, ihre Ergebnisse werden verworfen; der Worker bleibt belegt, bis Ollama antwortet oder der Request fehlschlägt. DELETE /v1/jobs/{id} löscht abgeschlossene Jobs. Die Idempotenz gilt bis zur Löschung bzw. Ablauf der Aufbewahrung. Keine garantierte physische Löschung auf SSD/Backups. Jobdaten liegen unter .state/jobs, nicht sichern, nur synthetische Daten verwenden. Nach Neustart bleiben wartende Jobs erhalten; unterbrochene laufende Jobs werden als fehlgeschlagen bzw. abgebrochen markiert. Limits: 24.000 Zeichen, 16 aktive und 128 gespeicherte Aufträge, Resultate max. 1h. Kein Streaming, keine Report-Quellvalidierung, keine ASR. Vollständige Produktionsanforderungen verbleiben in #12–18.

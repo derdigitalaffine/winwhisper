@@ -37,7 +37,7 @@ for route in ("/health/live", "/health/ready", "/v1/capabilities"):
             print(route, response.status, json.loads(response.read()))
     except urllib.error.HTTPError as error:
         if route == "/health/ready" and error.code == 503:
-            print(route, "503 (expected in foundation stage)")
+            print(route, "503 (no allowed model installed or worker unavailable)")
         else:
             raise
 PY

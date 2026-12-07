@@ -20,6 +20,8 @@ docker compose version >/dev/null || die "Docker Compose v2 fehlt."
 docker info >/dev/null 2>&1 || die "Docker-Daemon oder Benutzerberechtigung prüfen."
 [[ ! -L .state && ! -L .env ]] || die "Symbolische Links sind nicht zulässig."
 mkdir -p .state; chmod 700 .state
+[[ ! -L .state/jobs ]] || die "Job-Verzeichnis darf kein symbolischer Link sein."
+mkdir -p .state/jobs; chmod 700 .state/jobs
 exec 9>.state/bootstrap.lock
 flock -n 9 || die "Eine Einrichtung läuft bereits."
 read_env(){ sed -n "s/^$1=//p" .env 2>/dev/null | head -n 1 || true; }
@@ -77,4 +79,4 @@ unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT
 docker compose --env-file .env --profile "$profile" config --quiet
 printf 'Profil: %s\nGateway: http://127.0.0.1:%s\n' "$profile" "$port"
 if (( start )); then ./stack.sh up; ./stack.sh status; fi
-printf 'Token: server/.state/discovery.token (nicht weitergeben)\nDiagnose: ./stack.sh doctor\nNur Discovery; Inferenz noch nicht verfügbar.\n'
+printf 'Token: server/.state/discovery.token (nicht weitergeben)\nDiagnose: ./stack.sh doctor\nLLM-Vorschau: erst ein zugelassenes Modell mit ./stack.sh pull laden. Keine Verwaltungsdaten.\n'

@@ -1,0 +1,146 @@
+"""Bounded single-instance SQLite job store for the development gateway."""
+import hashlib
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+TERMINAL = ("succeeded", "failed", "cancelled")
+MAX_JOBS = 128
+MAX_ACTIVE = 16
+TTL_SECONDS = 3600
+
+
+class JobError(Exception):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+class Store:
+    def __init__(self, path, clock=time.time):
+        self.path = str(path)
+        self.clock = clock
+        with self.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY, idem TEXT UNIQUE, digest TEXT NOT NULL,
+                state TEXT NOT NULL, model TEXT NOT NULL, payload TEXT, result TEXT,
+                error TEXT, created REAL NOT NULL, updated REAL NOT NULL)""")
+            # One gateway holds the instance lock. Never silently rerun uncertain work.
+            db.execute("""UPDATE jobs SET state=CASE WHEN state='cancelling'
+                THEN 'cancelled' ELSE 'failed' END, error=CASE WHEN state='cancelling'
+                THEN NULL ELSE 'worker_interrupted' END, payload=NULL, updated=?
+                WHERE state IN ('running','cancelling')""", (self.clock(),))
+            self._purge(db)
+
+    @contextmanager
+    def transaction(self):
+        db = sqlite3.connect(self.path, timeout=5)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def _purge(self, db):
+        db.execute("""DELETE FROM jobs WHERE state IN ('succeeded','failed','cancelled')
+            AND updated <= ?""", (self.clock() - TTL_SECONDS,))
+
+    def purge(self):
+        with self.transaction() as db:
+            self._purge(db)
+
+    @staticmethod
+    def public(row):
+        return {"id": row["id"], "type": "llm", "state": row["state"],
+                "model": row["model"], "created_at": row["created"],
+                "updated_at": row["updated"], "error": row["error"]}
+
+    def _get(self, db, job):
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
+        if row is None:
+            raise JobError(404, "job_not_found")
+        return row
+
+    def submit(self, payload, idem):
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        with self.transaction() as db:
+            self._purge(db)
+            row = db.execute("SELECT * FROM jobs WHERE idem=?", (idem,)).fetchone()
+            if row:
+                if row["digest"] != digest:
+                    raise JobError(409, "idempotency_conflict")
+                return self.public(row), False
+            total = db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+            active = db.execute("SELECT count(*) FROM jobs WHERE state NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
+            if total >= MAX_JOBS or active >= MAX_ACTIVE:
+                raise JobError(429, "queue_full")
+            job = uuid.uuid4().hex
+            now = self.clock()
+            db.execute("""INSERT INTO jobs(id,idem,digest,state,model,payload,created,updated)
+                VALUES(?,?,?,'queued',?,?,?,?)""",
+                       (job, idem, digest, payload["model"], raw, now, now))
+            return self.public(self._get(db, job)), True
+
+    def status(self, job):
+        with self.transaction() as db:
+            self._purge(db)
+            return self.public(self._get(db, job))
+
+    def result(self, job):
+        with self.transaction() as db:
+            self._purge(db)
+            row = self._get(db, job)
+            if row["state"] != "succeeded":
+                raise JobError(409, "result_not_available")
+            return json.loads(row["result"])
+
+    def claim(self):
+        with self.transaction() as db:
+            self._purge(db)
+            # Even an accidental second worker cannot take another job.
+            if db.execute("SELECT 1 FROM jobs WHERE state IN ('running','cancelling') LIMIT 1").fetchone():
+                return None
+            row = db.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
+            if not row:
+                return None
+            db.execute("UPDATE jobs SET state='running',updated=? WHERE id=?", (self.clock(), row["id"]))
+            return row["id"], json.loads(row["payload"])
+
+    def finish(self, job, result=None, error=None):
+        with self.transaction() as db:
+            row = self._get(db, job)
+            if row["state"] not in ("running", "cancelling"):
+                return
+            state = "cancelled" if row["state"] == "cancelling" else ("failed" if error else "succeeded")
+            db.execute("""UPDATE jobs SET state=?,payload=NULL,result=?,error=?,updated=? WHERE id=?""",
+                (state, json.dumps(result, ensure_ascii=False) if state == "succeeded" else None,
+                 error if state == "failed" else None, self.clock(), job))
+
+    def cancel(self, job):
+        with self.transaction() as db:
+            self._purge(db)
+            row = self._get(db, job)
+            if row["state"] == "queued":
+                db.execute("UPDATE jobs SET state='cancelled',payload=NULL,updated=? WHERE id=?", (self.clock(), job))
+            elif row["state"] == "running":
+                db.execute("UPDATE jobs SET state='cancelling',payload=NULL,updated=? WHERE id=?", (self.clock(), job))
+            return self.public(self._get(db, job))
+
+    def delete(self, job):
+        with self.transaction() as db:
+            self._purge(db)
+            row = self._get(db, job)
+            if row["state"] not in TERMINAL:
+                raise JobError(409, "job_active")
+            db.execute("DELETE FROM jobs WHERE id=?", (job,))

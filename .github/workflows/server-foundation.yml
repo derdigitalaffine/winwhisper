@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m unittest server.test_gateway -v
+      - run: python -m unittest server.test_gateway server.test_jobs -v
       - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh
       - name: Validate profiles and repeatability
         run: |
