@@ -219,6 +219,20 @@ else{
         try{return await (action==='test'?remoteProfiles.test(data):remoteProfiles.smoke(data));}
         finally{remoteTestFlight=false;}
       }
+      if(action==='transcribe'){
+        if(!backend.child||runtime.mode!=='native')throw new Error('Remote-Transkription benötigt derzeit die native Windows-Projektlaufzeit.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        if(!lastState?.project)throw new Error('Bitte zuerst eine Aufnahme oder ein Projekt öffnen.');
+        if(lastState.settings?.diarize)throw new Error('Server-Sprechertrennung ist noch nicht verfügbar. Bitte in den Transkriptionseinstellungen deaktivieren.');
+        const profile=remoteProfiles.find(data.id);
+        const snapshot=lastState;
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Audiofassung an KI-Server übertragen?',detail:'Ziel: '+profile.name+' · '+profile.url+'\nEs wird ausschließlich die aktuell geschnittene Audiofassung übertragen. Das Transkript wird lokal übernommen. Nur freigegebene Testdaten verwenden.',buttons:['Abbrechen','Übertragen und transkribieren'],defaultId:0,cancelId:0});
+        if(consent.response!==1)return false;
+        if(lastState!==snapshot||fileTransfer||capture||!backend.child)throw new Error('Projektzustand hat sich geändert. Bitte erneut versuchen.');
+        const current=remoteProfiles.find(data.id);
+        if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
+        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current)});
+      }
       if(action==='save')return remoteProfiles.save(data);
       if(action==='remove')return remoteProfiles.remove(data.id);
       throw new Error('Unbekannte Serverprofilaktion.');

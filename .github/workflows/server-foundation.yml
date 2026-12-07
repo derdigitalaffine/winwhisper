@@ -20,6 +20,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest server.test_gateway server.test_jobs server.test_asr server.test_auth -v
+      - run: python tests/test_remote_asr.py
       - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh && bash -n server/configure-tls.sh
       - name: Validate profiles and repeatability
         run: |

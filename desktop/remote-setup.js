@@ -5,13 +5,13 @@
   const panel=document.createElement('details');
   panel.className='remote-setup';
   panel.innerHTML='<summary>Zentraler KI-Server · Verbindung einrichten (Vorschau)</summary>'+
-    '<p>Serverprofile vorbereiten und Verbindung, Berechtigungen und Modelle prüfen. In dieser Version werden noch keine Studio-Aufnahmen oder Auswertungen an den Server geschickt. Die lokale Laufzeit bleibt erforderlich.</p>'+
+    '<p>Serverprofile vorbereiten und Verbindung, Berechtigungen und Modelle prüfen. Eine geöffnete Aufnahme kann nach ausdrücklicher Freigabe serverseitig transkribiert werden. Lokale Projektlaufzeit bleibt erforderlich; nur freigegebene Testdaten verwenden.</p>'+
     '<label class="input-group"><span>Gespeichertes Profil</span><select data-remote="profiles"></select></label>'+
     '<label class="input-group"><span>Profilname</span><input data-remote="name" maxlength="80" placeholder="z. B. Rathaus-KI"></label>'+
     '<label class="input-group"><span>Serveradresse</span><input data-remote="url" type="url" maxlength="512" placeholder="https://ki.intern:8443"></label>'+
     '<label class="input-group"><span>Zugriffstoken</span><input data-remote="token" type="password" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Token vom Administrator"></label>'+
     '<p>HTTPS mit gültigem Zertifikat erforderlich; HTTP nur für lokale Tests. Gespeicherte Tokens werden nicht angezeigt. Eine Adressänderung erfordert ein neu eingegebenes Token.</p>'+
-    '<div class="setup-actions"><button class="btn btn-teal" data-remote="test">Verbindung prüfen</button><button class="btn btn-white" data-remote="smoke">LLM-Testauftrag</button><button class="btn btn-white" data-remote="save">Profil speichern</button><button class="btn btn-white" data-remote="remove">Profil löschen</button></div>'+
+    '<div class="setup-actions"><button class="btn btn-teal" data-remote="test">Verbindung prüfen</button><button class="btn btn-white" data-remote="smoke">LLM-Testauftrag</button><button class="btn btn-white" data-remote="transcribe">Aktuelle Aufnahme auf Server transkribieren</button><button class="btn btn-white" data-remote="save">Profil speichern</button><button class="btn btn-white" data-remote="remove">Profil löschen</button></div>'+
     '<p data-remote="status" role="status" aria-live="polite"></p><div data-remote="result" class="remote-result"></div>';
   body.prepend(panel);
   const el=key=>panel.querySelector('[data-remote="'+key+'"]');
@@ -23,7 +23,7 @@
     el('name').value=p?.name||'';el('url').value=p?.url||'';el('token').value='';
     el('token').placeholder=p?'Gespeichertes Token beibehalten':'Token vom Administrator';
     el('result').textContent='';
-    el('remove').disabled=busy||!p;
+    el('remove').disabled=busy||!p;el('transcribe').disabled=busy||!p;
   }
   async function refresh(selected=''){
     const data=await api.remoteProfile('list');
@@ -49,7 +49,7 @@
   }
   async function task(action){
     if(busy)return;busy=true;
-    for(const k of ['profiles','name','url','token','test','smoke','save','remove'])el(k).disabled=true;
+    for(const k of ['profiles','name','url','token','test','smoke','transcribe','save','remove'])el(k).disabled=true;
     el('result').textContent='';say(action==='smoke'?'Synthetischer LLM-Auftrag läuft …':'Serverprofil wird geprüft …');
     try{
       const data=values();
@@ -58,6 +58,14 @@
         if(!window.confirm('Einen synthetischen Testtext an den angegebenen Server senden? Es werden keine Projekt- oder Aufnahmedaten übertragen.')){say('Test abgebrochen.');return;}
         const r=await api.remoteProfile('smoke',data);
         say('LLM-Testauftrag erfolgreich und bereinigt · '+r.model);
+      }
+      if(action==='transcribe'){
+        if(!data.id)throw Error('Bitte ein gespeichertes Serverprofil auswählen.');
+        if(window.StudioActions&&(await window.StudioActions.flushEditor())===false)return;
+        if(await api.remoteProfile('transcribe',{id:data.id})){
+          say('Servertranskription gestartet. Fortschritt im Arbeitsbereich.');
+          document.getElementById('runtimeDialog').close();
+        }else say('Übertragung abgebrochen.');
       }
       if(action==='save'){const p=await api.remoteProfile('save',data);await refresh(p.id);say('Profil sicher gespeichert.');}
       if(action==='remove'){
@@ -69,10 +77,10 @@
       if(action==='save'||action==='remove')el('token').value='';
       busy=false;
       for(const k of ['profiles','name','url','token','test','smoke'])el(k).disabled=false;
-      el('save').disabled=!secure;el('remove').disabled=!el('profiles').value;
+      el('save').disabled=!secure;el('remove').disabled=!el('profiles').value;el('transcribe').disabled=!el('profiles').value;
     }
   }
   el('profiles').addEventListener('change',renderSelected);
-  for(const k of ['test','smoke','save','remove'])el(k).addEventListener('click',()=>task(k));
+  for(const k of ['test','smoke','transcribe','save','remove'])el(k).addEventListener('click',()=>task(k));
   refresh().catch(error=>{say(String(error.message||error));el('save').disabled=true;});
 })();

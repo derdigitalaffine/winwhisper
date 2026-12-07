@@ -302,7 +302,51 @@ class WindowsService(base.DesktopService):
         self.commit_project(candidate)
         self.status = f"Transkript fertig · {len(self.project['segments'])} Abschnitte."
 
+    def remote_transcribe_work(self, data, cancel):
+        from .remote_asr import RemoteASR
+        self.require_project()
+        settings = dict(self.settings)
+        if settings["diarize"]:
+            raise ValueError("Server-Sprechertrennung noch nicht verfügbar. Bitte explizit deaktivieren.")
+        revision = core.fingerprint(self.project)
+        target = Path(self.project["directory"]) / ("remote-" + base.uuid.uuid4().hex + ".wav")
+        self.status = "Geschnittene Audiofassung wird vorbereitet …"
+        self.push()
+
+        def progress(message):
+            self.status = message
+            self.emit("progress", {"text": message})
+            self.push()
+
+        try:
+            self.doc.render(target, cancel=cancel)
+            result = RemoteASR(data["url"], data["token"]).transcribe(
+                target, settings["asr_model"], settings["language"], cancel, progress,
+                lambda job: self.log("Remote-ASR-Auftrag: " + job))
+            if cancel.is_set() or self.closed:
+                raise InterruptedError()
+            if core.fingerprint(self.project) != revision:
+                raise ValueError("Das Projekt wurde verändert; Serverergebnis nicht übernommen.")
+            segments = core.transcript_segments(result)
+            if any(s["end"] > self.doc.duration + 0.1 for s in segments):
+                raise ValueError("Serverzeitmarken passen nicht zur Audiofassung.")
+            candidate = base.copy.deepcopy(self.project)
+            candidate["segments"] = segments
+            candidate.pop("preliminary", None)
+            self.commit_project(candidate)
+            self.status = f"Servertranskript fertig · {len(segments)} Abschnitte."
+        finally:
+            target.unlink(missing_ok=True)
+
     def command(self, action, data):
+        if action == "remote_transcribe":
+            self.require_project()
+            if self.settings["diarize"]:
+                raise ValueError("Server-Sprechertrennung noch nicht verfügbar. Bitte explizit deaktivieren.")
+            if not isinstance(data.get("url"), str) or not isinstance(data.get("token"), str):
+                raise ValueError("Ungültiges Serverprofil.")
+            self.start_job("Servertranskription", lambda cancel: self.remote_transcribe_work(data, cancel))
+            return True
         if action in self.PATH_ACTIONS and isinstance(data, dict) and "path" in data:
             data = dict(data)
             data["path"] = str(workspace_path(data["path"]))
