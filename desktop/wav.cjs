@@ -28,9 +28,11 @@ function repairRecordings(directory){
       fd=fs.openSync(full,'r+');const h=Buffer.alloc(44);if(fs.readSync(fd,h,0,44,0)!==44)continue;
       if(h.toString('ascii',0,4)!=='RIFF'||h.toString('ascii',8,16)!=='WAVEfmt '||h.toString('ascii',36,40)!=='data'||h.readUInt16LE(20)!==1||h.readUInt16LE(22)!==1||h.readUInt32LE(24)!==16000||h.readUInt16LE(34)!==16)continue;
       const size=fs.fstatSync(fd).size;
-      if(h.readUInt32LE(4)+8===size && h.readUInt32LE(40)+44<=size)continue;
+      if(h.readUInt32LE(4)+8===size && h.readUInt32LE(40)+44===size && size%2===0)continue;
       const bytes=Math.floor((size-44)/2)*2;
-      if(bytes<0||bytes>3.25*3600*32000||bytes===h.readUInt32LE(40))continue;
+      if(bytes<0||bytes>3.25*3600*32000)continue;
+      // A crash can leave half of a 16-bit sample; keep all complete samples.
+      if(size!==44+bytes)fs.ftruncateSync(fd,44+bytes);
       fs.writeSync(fd,header(bytes),0,44,0);fs.fsyncSync(fd);repaired.push(full);
     }catch{}finally{if(fd!==undefined)fs.closeSync(fd);}
   }

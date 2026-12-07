@@ -39,3 +39,18 @@ test('delayed editor saves serialize and preserve newer or failed drafts',async(
   const first=editor.flushEditor(),queued=editor.flushEditor();assert.equal(saves.length,1);$('segmentText').value='Neue Korrektur';editor.S.segments[0].text='Erster Entwurf';editor.renderInspector();assert.equal($('segmentText').value,'Neue Korrektur');saves[0].resolve(true);await first;assert(editor.editorDirty);assert.equal(saves.length,2);editor.S.segments[0].text='Neue Korrektur';saves[1].resolve(true);await queued;assert(!editor.editorDirty);
   $('segmentText').value='Nicht gespeichert';editor.editorDirty=true;const failed=editor.flushEditor();saves[2].resolve(false);assert.equal(await failed,false);editor.renderInspector();assert.equal($('segmentText').value,'Nicht gespeichert');assert(editor.editorDirty);
 });
+
+test('precise timestamps carry rounded milliseconds into minutes and hours',()=>{
+  assert.equal(C.stamp(59.9999,true),'00:01:00.000');
+  assert.equal(C.stamp(3599.9999,true),'01:00:00.000');
+  assert.equal(C.stamp(10800.125,true),'03:00:00.125');
+  assert.equal(C.stamp(Infinity,true),'00:00:00.000');
+  assert.equal(C.stamp(59.9999),'00:59');
+});
+test('time parser rejects malformed, ambiguous and out-of-range clock fields',()=>{
+  for(const value of ['',' ',':','1:','1::2','1:60','1:60:00','1.5:02','1e3','0x10','-1','Infinity'])
+    assert.throws(()=>C.parseTime(value),/gültige Zeit/);
+  assert.equal(C.parseTime('90,5'),90.5);
+  assert.equal(C.parseTime('90:05.25'),5405.25);
+  assert.equal(C.parseTime('01:02:03.125'),3723.125);
+});

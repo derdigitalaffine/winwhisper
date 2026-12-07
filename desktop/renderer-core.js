@@ -84,17 +84,27 @@
     );
   }
   function stamp(seconds, precise = false) {
-    seconds = Math.max(0, Number(seconds) || 0);
-    let h = Math.floor(seconds / 3600),
-      m = Math.floor(seconds / 60) % 60,
-      s = seconds % 60;
-    return `${h || precise ? String(h).padStart(2, "0") + ":" : ""}${String(m).padStart(2, "0")}:${precise ? s.toFixed(3).padStart(6, "0") : String(Math.floor(s)).padStart(2, "0")}`;
+    const value = Number(seconds);
+    const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+    const ticks = precise ? Math.round(safe * 1000) : Math.floor(safe);
+    const whole = precise ? Math.floor(ticks / 1000) : ticks;
+    const h = Math.floor(whole / 3600);
+    const m = Math.floor(whole / 60) % 60;
+    const s = String(whole % 60).padStart(2, "0");
+    const fraction = precise ? "." + String(ticks % 1000).padStart(3, "0") : "";
+    return `${h || precise ? String(h).padStart(2, "0") + ":" : ""}${String(m).padStart(2, "0")}:${s}${fraction}`;
   }
   function parseTime(text) {
-    let parts = String(text).trim().replace(",", ".").split(":").map(Number);
-    if (parts.length > 3 || parts.some((x) => !Number.isFinite(x) || x < 0))
-      throw new Error("Bitte eine gültige Zeit als hh:mm:ss.mmm eingeben.");
-    return parts.reverse().reduce((a, x, i) => a + x * 60 ** i, 0);
+    const parts = String(text).trim().replace(",", ".").split(":");
+    const invalid = () => new Error("Bitte eine gültige Zeit als hh:mm:ss.mmm eingeben.");
+    if (parts.length > 3 || parts.some((part, i) =>
+      !(i === parts.length - 1 ? /^\d+(?:\.\d+)?$/ : /^\d+$/).test(part)))
+      throw invalid();
+    const values = parts.map(Number);
+    if (values.some((x, i) => !Number.isFinite(x) || (i > 0 && x >= 60))) throw invalid();
+    const total = values.reverse().reduce((a, x, i) => a + x * 60 ** i, 0);
+    if (!Number.isFinite(total)) throw invalid();
+    return total;
   }
   function editedToSource(time, spans) {
     let offset = 0;

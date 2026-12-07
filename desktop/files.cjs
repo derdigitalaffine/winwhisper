@@ -33,7 +33,7 @@ class WorkspaceFiles {
     return {host,logical};
   }
   audioURL(value){return pathToFileURL(this.resolveAudioURL(value).host).href;}
-  streamURL(value){const {logical}=this.resolveAudioURL(value);return 'winwhisper://audio'+logical;}
+  streamURL(value){const {logical}=this.resolveAudioURL(value);return 'winwhisper://audio'+logical.split('/').map(encodeURIComponent).join('/');}
   async import(file){
     const stat=await fsp.stat(file);if(!stat.isFile())throw new Error('Bitte eine Datei wählen.');
     // Avoid duplicate huge copies when reopening an internal recording/project.
