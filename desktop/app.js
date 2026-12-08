@@ -197,7 +197,7 @@
     $("connectionStatus").innerHTML =
       C.icon("server") + `<span>${C.escape(S.model_status || "Lokal")}</span>`;
     const blocked = S.busy || S.recording;
-    const windows = S.platform === "windows-thin" || S.platform === "windows-native";
+    const windows = isWindowsClient();
     const remoteAsr = windows && asrExecution === "server";
     const remoteAsrUnavailable = remoteAsr && (!asrServerProfile || !asrServerModel || currentAsrDiarize() || asrRemoteBusy);
     $("transcribeButton").disabled = !S.project || blocked || remoteAsrUnavailable;
@@ -588,7 +588,7 @@
       .join("");
     const selected=$("reportServer").value;
     ++reportDiscovery;
-    const thin=S.platform==='windows-thin', windows=thin||S.platform==='windows-native';
+    const thin=S.platform==='windows-thin', windows=isWindowsClient();
     $("reportServer").replaceChildren(new Option(thin?"Serverprofil auswählen":"Lokal (Ollama)",""));
     fillReportModels([]);
     showDialog("analysisDialog");
@@ -615,7 +615,8 @@
     $("secondaryModelGroup").hidden = !$("compareModels").checked;
   }
   function isWindowsClient() {
-    return S.platform === "windows-thin" || S.platform === "windows-native";
+    const clientPlatform = String(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "");
+    return S.platform === "windows-thin" || S.platform === "windows-native" || /^win/i.test(clientPlatform) || /windows/i.test(clientPlatform);
   }
   function currentAsrDiarize() {
     return $("settingsDialog").open ? $("asrDiarize").checked : !!S.settings.diarize;

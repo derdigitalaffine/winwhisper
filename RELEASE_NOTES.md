@@ -1,3 +1,8 @@
+# WinWhisper Studio 1.0.7 – Serverauswahl in Windows-Einstellungen
+
+- Zeigt den Schalter „Lokal / WinWhisper-Server“ zuverlässig in den Transkriptionseinstellungen auf Windows, auch wenn der interne Laufzeitstatus anders benannt ist.
+- Die Windows-Serverprofile stehen damit auch in der Modellauswahl für Auswertungen bereit.
+
 # WinWhisper Studio 1.0.6 – Servertranskription auswählen
 
 - Windows-Transkription kann in den Einstellungen zwischen lokal und WinWhisper-Server umgeschaltet werden. Serverprofil und freigegebenes Whisper-Modell werden geprüft; die Übertragung braucht weiterhin eine ausdrückliche Bestätigung.
