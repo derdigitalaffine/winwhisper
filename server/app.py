@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .jobs import JobError, Store
 from .llm import Ollama, Worker, validate
-from .asr import WhisperX, receive_audio, MODELS, LANGUAGES
+from .asr import WhisperX, receive_audio, decode_opus, MODELS, LANGUAGES
 from .auth import Auth
 from .report import validate_report, report_model, MAX_BODY as MAX_REPORT_BODY
 
@@ -210,25 +210,34 @@ class Handler(BaseHTTPRequestHandler):
                 length = header("Content-Length")
                 if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,10}", length):
                     raise JobError(400, "invalid_content_length")
-                if self.headers.get_content_type() != "audio/wav":
-                    raise JobError(415, "wav_required")
+                media_type = self.headers.get_content_type()
+                if media_type not in ("audio/wav", "audio/ogg"):
+                    raise JobError(415, "unsupported_audio_type")
+                if media_type == "audio/ogg" and self.headers.get_param("codecs") != "opus":
+                    raise JobError(415, "opus_required")
                 if model not in MODELS or language not in LANGUAGES:
                     raise JobError(400, "invalid_asr_options")
                 if model not in self.server.asr_models():
                     raise JobError(409, "asr_model_unavailable")
-                temp = receive_audio(self.rfile, int(length), digest, self.server.store)
+                temp = receive_audio(self.rfile, int(length), digest, self.server.store,
+                                     media_type=media_type)
+                decoded = None
                 try:
                     # A token may have been revoked during a long upload.
                     current = self.principal()
                     if current is None or current.owner != principal.owner:
                         raise JobError(401, "unauthorized")
                     self.require(current, "jobs:submit")
+                    decoded = decode_opus(temp, self.server.store) if media_type == "audio/ogg" else temp
                     job, created = self.server.store.submit(
                         {"type": "asr", "model": model, "language": language, "sha256": digest},
-                        keys[0], audio=temp, owner=principal.owner)
+                        keys[0], audio=decoded, owner=principal.owner)
                     return self.reply(202 if created else 200, job)
                 finally:
                     temp.unlink(missing_ok=True)
+                    if decoded is not None and decoded is not temp:
+                        import shutil
+                        shutil.rmtree(decoded.parent, ignore_errors=True)
             match = JOB_ROUTE.fullmatch(path)
             if match and self.server.store is not None:
                 job, sub = match.groups()

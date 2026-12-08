@@ -17,6 +17,8 @@ from .jobs import JobError
 MODELS = ("tiny", "base", "small", "medium", "large-v3")
 LANGUAGES = ("auto", "de", "en")
 MAX_AUDIO = 44 + 3 * 3600 * 32000 + 15 * 60 * 32000
+MAX_COMPRESSED_AUDIO = 64 * 1024**2
+AUDIO_DURATION_LIMIT = 3 * 3600 + 15 * 60
 AUDIO_QUOTA = 2 * 1024**3
 MAX_RESULT = 8 * 1024**2
 UPLOAD_TIMEOUT = 600
@@ -37,10 +39,12 @@ def validate_header(header, length):
         raise JobError(400, "invalid_wav_length")
 
 
-def receive_audio(stream, length, expected, store, clock=time.monotonic):
-    if length > MAX_AUDIO:
+def receive_audio(stream, length, expected, store, clock=time.monotonic, media_type="audio/wav"):
+    limit = MAX_AUDIO if media_type == "audio/wav" else MAX_COMPRESSED_AUDIO
+    if length > limit:
         raise JobError(413, "audio_too_large")
-    if length <= 44 or not re.fullmatch(r"[a-f0-9]{64}", expected):
+    minimum = 44 if media_type == "audio/wav" else 1
+    if length <= minimum or not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise JobError(400, "invalid_audio_metadata")
     # One upload at a time bounds disk pressure. No whole-file allocation.
     with UPLOAD_LOCK:
@@ -56,11 +60,14 @@ def receive_audio(stream, length, expected, store, clock=time.monotonic):
         try:
             with tempfile.NamedTemporaryFile(dir=store.audio_dir, suffix=".upload", delete=False) as out:
                 name = Path(out.name)
-                header = stream.read(44)
-                validate_header(header, length)
-                out.write(header)
-                digest.update(header)
-                remaining = length - 44
+                if media_type == "audio/wav":
+                    header = stream.read(44)
+                    validate_header(header, length)
+                    out.write(header)
+                    digest.update(header)
+                    remaining = length - 44
+                else:
+                    remaining = length
                 while remaining:
                     if clock() >= deadline:
                         raise JobError(408, "upload_timeout")
@@ -81,6 +88,62 @@ def receive_audio(stream, length, expected, store, clock=time.monotonic):
             if name is not None:
                 name.unlink(missing_ok=True)
             raise
+
+
+def decode_opus(source, store, run=subprocess.run):
+    """Decode a bounded Ogg/Opus upload to the canonical WhisperX PCM format."""
+    with UPLOAD_LOCK:
+        return _decode_opus_locked(source, store, run)
+
+
+def _decode_opus_locked(source, store, run):
+    source = Path(source)
+    directory = Path(tempfile.mkdtemp(prefix="asr-decode-", dir=store.audio_dir))
+    target = directory / "canonical.wav"
+    common = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"]
+    probe = ["ffprobe", *common, "-show_entries", "format=format_name,duration:stream=codec_name,codec_type",
+             "-of", "json", str(source)]
+    try:
+        metadata = json.loads(run(probe, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, timeout=30, check=True).stdout)
+        streams = metadata.get("streams", [])
+        if (metadata.get("format", {}).get("format_name") != "ogg" or len(streams) != 1
+                or streams[0].get("codec_type") != "audio" or streams[0].get("codec_name") != "opus"):
+            raise JobError(400, "invalid_opus_audio")
+        duration = float(metadata["format"]["duration"])
+        if not math.isfinite(duration) or duration <= 0 or duration > AUDIO_DURATION_LIMIT:
+            raise JobError(413, "audio_duration_limit")
+        expected_size = 44 + int(duration * 32000)
+        used = sum(p.stat().st_size for p in store.audio_dir.iterdir() if p.is_file())
+        if used + expected_size > AUDIO_QUOTA:
+            raise JobError(429, "audio_quota")
+        disk = os.statvfs(store.audio_dir)
+        if disk.f_bavail * disk.f_frsize < expected_size + 128 * 1024**2:
+            raise JobError(507, "insufficient_storage")
+        command = ["ffmpeg", *common, "-i", str(source), "-map", "0:a:0", "-vn",
+                   "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-fs", str(MAX_AUDIO),
+                   "-f", "wav", str(target)]
+        run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=1800, check=True)
+        size = target.stat().st_size
+        if size > MAX_AUDIO:
+            raise JobError(413, "audio_too_large")
+        with target.open("rb") as audio:
+            validate_header(audio.read(44), size)
+        decoded_duration = (size - 44) / 32000
+        # Reject truncated output (including ffmpeg's -fs safety stop) and
+        # mismatched container duration; never silently transcribe a prefix.
+        if abs(decoded_duration - duration) > 1.0:
+            raise JobError(400, "invalid_opus_duration")
+        return target
+    except JobError:
+        import shutil
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    except (OSError, ValueError, subprocess.SubprocessError):
+        import shutil
+        shutil.rmtree(directory, ignore_errors=True)
+        raise JobError(400, "invalid_opus_audio") from None
 
 
 def normalize(data, duration):

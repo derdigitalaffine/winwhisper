@@ -52,7 +52,7 @@ class RemoteReport(RemoteASR):
     def submit(self, body, key):
         conn = self.connection(timeout=30)
         try:
-            conn.request("POST", "/v1/jobs/report", body=body, headers={
+            conn.request("POST", self.base_path + "/v1/jobs/report", body=body, headers={
                 **self.headers(), "Content-Type": "application/json", "Idempotency-Key": key})
             return self.response(conn)
         except (OSError, http.client.HTTPException):

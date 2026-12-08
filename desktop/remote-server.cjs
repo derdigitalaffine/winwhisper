@@ -14,10 +14,11 @@ function endpoint(value){
   if(typeof value!=='string'||value.length>512)throw Error('Ungültige Serveradresse.');
   let u;try{u=new URL(value.trim());}catch{throw Error('Ungültige Serveradresse.');}
   const loopback=['127.0.0.1','[::1]','localhost'].includes(u.hostname);
-  if(u.username||u.password||u.search||u.hash||u.pathname!=='/'||
+  const path=u.pathname.replace(/\/$/,'');
+  if(u.username||u.password||u.search||u.hash||!['','/winwhisper'].includes(path)||
     (u.protocol!=='https:'&&!(u.protocol==='http:'&&loopback)))
-    throw Error('HTTPS-Serveradresse ohne Pfad, Zugangsdaten oder Parameter erforderlich. HTTP ist nur auf Loopback erlaubt.');
-  return u.origin;
+    throw Error('HTTPS-Serveradresse ohne Zugangsdaten oder Parameter erforderlich; optional ist nur der Pfad /winwhisper. HTTP ist nur auf Loopback erlaubt.');
+  return u.origin+path;
 }
 function label(value){
   if(typeof value!=='string'||!value.trim()||value.trim().length>80||/[\x00-\x1f\x7f]/.test(value))throw Error('Bitte einen gültigen Profilnamen angeben.');
@@ -159,7 +160,7 @@ class RemoteProfiles{
     return p;
   }
   decrypt(p){
-    if(!secureAvailable(this.storage))throw Error('Sichere Windows-Zugangsdatenablage nicht verfügbar.');
+    if(!secureAvailable(this.storage))throw Error('Sichere lokale Zugangsdatenablage nicht verfügbar.');
     try{return tokenValue(this.storage.decryptString(Buffer.from(p.encryptedToken,'base64')));}
     catch{throw Error('Zugriffstoken kann nicht entschlüsselt werden. Bitte neu hinterlegen.');}
   }
