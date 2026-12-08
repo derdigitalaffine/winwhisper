@@ -910,7 +910,7 @@ class DesktopService:
         if action == "logs":
             return self.logs
         if action == "remote_live_commit":
-            if self.busy or self.recording:
+            if self.busy or self.record_proc is not None:
                 raise ValueError("Live-Transkript kann erst nach dem Ende der Aufnahme übernommen werden.")
             self.require_project()
             values = data.get("segments")

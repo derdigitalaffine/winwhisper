@@ -1,3 +1,13 @@
+# WinWhisper Studio 1.2.0 – Server-Sprechertrennung
+
+- Servertranskription kann die Sprechertrennung des Servers nutzen; verfügbare Funktion wird beim Servertest erkannt.
+- Sprecherzahl und aktivierte Sprechertrennung werden von Windows und Linux über die komprimierte Audioübertragung an den Server übergeben.
+- Live-Aufnahmen zeigen weiter Soforttext; bei aktivierter Sprechertrennung erstellt der Server nach Aufnahmeende das finale Transkript mit Sprecherzuordnung.
+- Die Windows-Einstellung „Lokal / Server“ und Sprechertrennungsoptionen bleiben nutzbar und blockieren den Auftrag nur, wenn der Server die Funktion nicht anbietet.
+- Behebt außerdem die Übernahme des fertigen Live-Servertranskripts ins lokale Projekt nach Ende der Aufnahme.
+
+- Behebt die Übernahme des fertigen Live-Servertranskripts ins lokale Projekt nach Ende der Aufnahme.
+
 # WinWhisper Studio 1.1.0 – Live-Servertranskription
 
 - Mikrofonaufnahmen können während der Aufnahme live an den WinWhisper-Server übertragen und dort fortlaufend transkribiert werden.

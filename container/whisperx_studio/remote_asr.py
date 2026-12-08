@@ -133,7 +133,7 @@ class RemoteASR:
                 m.get("type") == "asr" and m.get("id") == model for m in models.get("models", [])):
             raise RuntimeError("Gewähltes Whisper-Modell auf dem Server nicht verfügbar.")
 
-    def upload(self, path, model, language, cancel, progress, key):
+    def upload(self, path, model, language, cancel, progress, key, diarize=False, speaker_count="auto"):
         size = path.stat().st_size
         if not 44 < size <= MAX_COMPRESSED_AUDIO:
             raise ValueError("Audiofassung zu groß oder leer (maximal 3h15m).")
@@ -148,6 +148,8 @@ class RemoteASR:
                 conn.putrequest("POST", self.base_path + "/v1/jobs/asr")
                 headers = {**self.headers(), "Content-Type": "audio/ogg; codecs=opus", "Content-Length": str(size),
                            "X-WW-Model": model, "X-WW-Language": language,
+                           "X-WW-Diarize": "true" if diarize else "false",
+                           "X-WW-Speaker-Count": str(speaker_count),
                            "X-WW-SHA256": digest.hexdigest(), "Idempotency-Key": key}
                 for name, value in headers.items():
                     conn.putheader(name, value)
@@ -231,9 +233,12 @@ class RemoteASR:
             raise RuntimeError("Audio konnte nicht komprimiert werden.")
 
     def transcribe(self, path, model, language, cancel, progress, job_notice=lambda _: None,
-                   commit=lambda _: None):
+                   commit=lambda _: None, diarize=False, speaker_count="auto"):
         if model not in MODELS or language not in LANGUAGES:
             raise ValueError("Ungültiges Whisper-Modell oder Sprache.")
+        if not isinstance(diarize, bool) or (speaker_count != "auto" and
+                (not str(speaker_count).isdigit() or not 1 <= int(speaker_count) <= 15)):
+            raise ValueError("Ungültige Sprechertrennungseinstellung.")
         check_cancel(cancel)
         self.check_model(model)
         progress("Audiofassung wird für den KI-Server vorbereitet …")
@@ -245,17 +250,18 @@ class RemoteASR:
             savings = max(0, round((1 - compressed.stat().st_size / path.stat().st_size) * 100))
             progress("Opus-Audio bereit · %d %% weniger Übertragungsdaten" % savings)
             return self._transcribe_compressed(compressed, model, language, cancel, progress,
-                                               job_notice, commit)
+                                               job_notice, commit, diarize, speaker_count)
 
-    def _transcribe_compressed(self, path, model, language, cancel, progress, job_notice, commit):
+    def _transcribe_compressed(self, path, model, language, cancel, progress, job_notice, commit,
+                               diarize=False, speaker_count="auto"):
         # A retry uses the same key; do not silently create a second job.
         key = uuid.uuid4().hex
         try:
-            created = self.upload(path, model, language, cancel, progress, key)
+            created = self.upload(path, model, language, cancel, progress, key, diarize, speaker_count)
         except ConnectionError:
             check_cancel(cancel)
             progress("Übertragung wird mit derselben Auftragskennung erneut versucht …")
-            created = self.upload(path, model, language, cancel, progress, key)
+            created = self.upload(path, model, language, cancel, progress, key, diarize, speaker_count)
         job = created.get("id")
         if not isinstance(job, str) or not JOB_ID.fullmatch(job):
             raise RuntimeError("Ungültige Server-Auftrags-ID.")

@@ -180,7 +180,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, {"api_version": "1.0", "stage": "asr_preview" if self.server.asr else "llm_preview" if self.server.worker else "foundation",
                         "inference_ready": ready, "job_types": (["llm"] if models else []) + (["report"] if any(report_model(m) for m in models) else []) + (["asr"] if asr else []) + (["live"] if self.server.live and self.server.live.available() else []),
                         "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
-                        "features": {"asr": bool(asr), "llm": bool(models), "reports": any(report_model(m) for m in models), "diarization": False, "live": bool(self.server.live and self.server.live.available())}})
+                        "features": {"asr": bool(asr), "llm": bool(models), "reports": any(report_model(m) for m in models),
+                                     "diarization": bool(self.server.asr and self.server.asr.diarization_available()),
+                                     "live": bool(self.server.live and self.server.live.available())}})
             if self.command == "POST" and path == "/v1/live":
                 self.require(principal, "jobs:submit")
                 if not self.server.live or not self.server.live.available():
@@ -267,7 +269,16 @@ class Handler(BaseHTTPRequestHandler):
                     if len(values) != 1:
                         raise JobError(400, "invalid_audio_metadata")
                     return values[0]
+                def optional_header(name, default):
+                    values = self.headers.get_all(name, [])
+                    if not values:
+                        return default
+                    if len(values) != 1:
+                        raise JobError(400, "invalid_audio_metadata")
+                    return values[0]
                 model, language = header("X-WW-Model"), header("X-WW-Language")
+                diarization_header = optional_header("X-WW-Diarize", "false")
+                speaker_count_header = optional_header("X-WW-Speaker-Count", "auto")
                 digest = header("X-WW-SHA256")
                 length = header("Content-Length")
                 if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,10}", length):
@@ -279,6 +290,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise JobError(415, "opus_required")
                 if model not in MODELS or language not in LANGUAGES:
                     raise JobError(400, "invalid_asr_options")
+                if diarization_header not in ("true", "false") or speaker_count_header not in ("auto", *[str(n) for n in range(1, 16)]):
+                    raise JobError(400, "invalid_asr_options")
+                diarize = diarization_header == "true"
+                speaker_count = "auto" if speaker_count_header == "auto" else int(speaker_count_header)
+                if diarize and not self.server.asr.diarization_available():
+                    raise JobError(501, "diarization_unavailable")
                 if model not in self.server.asr_models():
                     raise JobError(409, "asr_model_unavailable")
                 temp = receive_audio(self.rfile, int(length), digest, self.server.store,
@@ -292,7 +309,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.require(current, "jobs:submit")
                     decoded = decode_opus(temp, self.server.store) if media_type == "audio/ogg" else temp
                     job, created = self.server.store.submit(
-                        {"type": "asr", "model": model, "language": language, "sha256": digest},
+                        {"type": "asr", "model": model, "language": language, "diarize": diarize,
+                         "speaker_count": speaker_count, "sha256": digest},
                         keys[0], audio=decoded, owner=principal.owner)
                     return self.reply(202 if created else 200, job)
                 finally:

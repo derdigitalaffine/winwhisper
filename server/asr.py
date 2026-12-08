@@ -1,5 +1,6 @@
 """Bounded PCM upload and local WhisperX subprocess adapter (development only)."""
 import hashlib
+import importlib.util
 import math
 import os
 import re
@@ -169,8 +170,11 @@ def normalize(data, duration):
             text.encode("utf-8")
         except (KeyError, TypeError, ValueError, UnicodeError):
             raise JobError(502, "invalid_asr_result") from None
+        speaker = row.get("speaker")
+        if not isinstance(speaker, str) or not speaker or len(speaker) > 80:
+            speaker = "UNBEKANNT"
         result.append({"id": f"s{index+1:05d}", "start": start, "end": end,
-                       "text": text.strip(), "speaker": "UNBEKANNT"})
+                       "text": text.strip(), "speaker": speaker})
     return result
 
 
@@ -194,12 +198,33 @@ class WhisperX:
                         break
         return result
 
+    def diarization_available(self):
+        if importlib.util.find_spec("pyannote.audio") is None:
+            return False
+        cache = Path(os.environ.get("HF_HOME", "/models/huggingface")) / "hub"
+        snapshots = cache / "models--pyannote--speaker-diarization-community-1" / "snapshots"
+        for config in snapshots.glob("*/config.yaml"):
+            root = config.parent
+            if all((root / name).is_file() for name in (
+                "embedding/pytorch_model.bin", "segmentation/pytorch_model.bin",
+                "plda/plda.npz", "plda/xvec_transform.npz",
+            )):
+                return True
+        return False
+
     def generate(self, job, payload, audio, cancelled):
         model = payload["model"]
         if model not in self.models():
             raise JobError(409, "asr_model_unavailable")
         if cancelled():
             raise JobError(409, "cancelled")
+        diarize = payload.get("diarize", False)
+        speaker_count = payload.get("speaker_count", "auto")
+        if not isinstance(diarize, bool) or (speaker_count != "auto" and
+                (not isinstance(speaker_count, int) or isinstance(speaker_count, bool) or not 1 <= speaker_count <= 15)):
+            raise JobError(400, "invalid_asr_options")
+        if diarize and not self.diarization_available():
+            raise JobError(501, "diarization_unavailable")
         # No simultaneous queued LLM/ASR work. Unload cached Ollama models first
         # on NVIDIA to avoid needless VRAM pressure. Fail rather than racing an
         # unreachable LLM service whose GPU state is unknown.
@@ -216,6 +241,10 @@ class WhisperX:
                    "--vad_method", "silero", "--output_format", "json", "--output_dir", output]
             if payload["language"] != "auto":
                 cmd.extend(["--language", payload["language"]])
+            if diarize:
+                cmd.extend(["--diarize", "--max_speakers", str(15 if speaker_count == "auto" else speaker_count)])
+                if speaker_count != "auto":
+                    cmd.extend(["--min_speakers", str(speaker_count)])
             env = dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", PYANNOTE_METRICS_ENABLED="0", DO_NOT_TRACK="1")
             # No payload-derived environment, token or URL. Model/align assets may
             # be downloaded from upstream by the inference libraries if missing.

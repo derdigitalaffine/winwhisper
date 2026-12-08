@@ -16,8 +16,8 @@ class ThinService(WindowsService):
         self.push()
 
     def validate_settings(self, values, available_microphone=True):
-        if values.get("live") or values.get("diarize"):
-            raise ValueError("Live-ASR und Sprechertrennung sind im schlanken Serverbetrieb noch nicht verfügbar.")
+        if values.get("live"):
+            raise ValueError("Lokales Live-ASR ist im schlanken Serverbetrieb nicht verfügbar.")
         super().validate_settings(values, available_microphone)
 
     def command(self, action, data):

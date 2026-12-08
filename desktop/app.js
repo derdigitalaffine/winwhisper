@@ -30,6 +30,7 @@
     asrServerProfileDraft = "",
     asrServerModelDraft = "",
     asrRemoteModels = [],
+    asrServerDiarization = false,
     asrRemoteBusy = false,
     asrRemoteError = "";
   let serverFeedback = null;
@@ -207,7 +208,7 @@
     $("connectionStatus").innerHTML = C.icon("server") + `<span>${C.escape(serverLabel)}</span>`;
     const blocked = S.busy || S.recording;
     const windows = isWindowsClient();
-    const remoteAsrUnavailable = remoteAsr && (!asrServerProfile || !asrServerModel || currentAsrDiarize() || asrRemoteBusy);
+    const remoteAsrUnavailable = remoteAsr && (!asrServerProfile || !asrServerModel || (currentAsrDiarize() && !asrServerDiarization) || asrRemoteBusy);
     $("transcribeButton").disabled = !S.project || blocked || remoteAsrUnavailable;
     $("transcribeButton").innerHTML =
       C.icon("sparkles") +
@@ -633,8 +634,10 @@
     const server = isWindowsClient() && asrExecutionDraft === "server";
     const diarize = currentAsrDiarize();
     $("asrRemoteControls").hidden = !server;
-    $("asrRemoteStatus").textContent = server && diarize
-      ? "Servertranskription unterstützt derzeit keine Sprechertrennung. Deaktiviere „Sprecher unterscheiden“, um fortzufahren."
+    $("asrRemoteStatus").textContent = server && diarize && !asrServerDiarization
+      ? "Dieses Serverprofil meldet kein verfügbares Sprechermodell."
+      : server && diarize
+        ? "Sprechertrennung läuft nach der Transkription auf dem Server."
       : server && asrRemoteError
         ? asrRemoteError
       : server && asrRemoteBusy
@@ -644,11 +647,11 @@
         : server && !asrServerModel
           ? "Wähle ein freigegebenes Whisper-Modell."
           : server
-            ? "Nach ausdrücklicher Bestätigung läuft die Audioübertragung während der Aufnahme. Vorläufiger Live-Text kommt vom Server; Sprechertrennung bleibt lokal."
+            ? "Nach ausdrücklicher Bestätigung wird die Audiofassung komprimiert zum Server übertragen. Sprechertrennung läuft dort, wenn aktiviert."
             : "";
     if (server) $("asrConfigureServer").hidden = !!asrServerProfile;
-    $("transcribeButton").title = server && diarize
-      ? "Sprechertrennung deaktivieren, um serverseitig zu transkribieren."
+    $("transcribeButton").title = server && diarize && !asrServerDiarization
+      ? "Das Serverprofil bietet keine Sprechertrennung."
       : server && (!asrServerProfile || !asrServerModel)
         ? "Ein Serverprofil und ein freigegebenes Whisper-Modell sind erforderlich."
         : "";
@@ -682,6 +685,7 @@
       if (!id) throw new Error("Bitte zuerst ein Serverprofil einrichten.");
       const data = await api.remoteProfile("test", {id});
       if (!data.asr || data.missingScopes.length) throw new Error("Servertranskription oder erforderliche Berechtigungen sind nicht verfügbar.");
+      asrServerDiarization = data.diarization === true;
       asrRemoteModels = data.models.filter(model => model.type === "asr").map(model => model.id);
       modelSelect.replaceChildren(...asrRemoteModels.map(model => new Option(model, model)));
       if (asrRemoteModels.includes(asrServerModelDraft)) modelSelect.value = asrServerModelDraft;
@@ -692,6 +696,7 @@
       serverFeedback = {state:"ready",message:"Server erreichbar · " + asrRemoteModels.join(", ")};
     } catch (error) {
       asrRemoteModels = [];
+      asrServerDiarization = false;
       modelSelect.replaceChildren(new Option("Kein Modell verfügbar", ""));
       asrRemoteError = error.message || String(error);
       serverFeedback = {state:"error",message:"Server nicht verfügbar · " + asrRemoteError};
@@ -1065,8 +1070,8 @@
           toast("Bitte in den Transkriptionseinstellungen ein Serverprofil und Whisper-Modell auswählen.", true);
           return;
         }
-        if ($("asrDiarize").checked) {
-          toast("Servertranskription unterstützt derzeit keine Sprechertrennung. Deaktiviere diese Option in den Transkriptionseinstellungen.", true);
+        if ($("asrDiarize").checked && !asrServerDiarization) {
+          toast("Dieses Serverprofil bietet keine Sprechertrennung.", true);
           return;
         }
         try {
@@ -1388,8 +1393,8 @@
         toast("Bitte ein geprüftes Serverprofil und freigegebenes Whisper-Modell auswählen.", true);
         return;
       }
-      if ($("asrDiarize").checked) {
-        toast("Servertranskription ist derzeit ohne Sprechertrennung verfügbar.", true);
+      if ($("asrDiarize").checked && !asrServerDiarization) {
+        toast("Das ausgewählte Serverprofil bietet keine Sprechertrennung.", true);
         return;
       }
     }

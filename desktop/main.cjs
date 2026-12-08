@@ -114,7 +114,8 @@ async function startCapture(options={}){
     const auth=recordCaptureAuthorization;recordCaptureAuthorization=null;
     const profile=remoteProfiles.find(options.serverProfileId);
     if(!auth||auth.expires<Date.now()||auth.id!==profile.id||auth.model!==options.model||auth.url!==profile.url||auth.encryptedToken!==profile.encryptedToken){writer.close();throw new Error('Serverfreigabe abgelaufen. Bitte Aufnahme erneut starten und bestätigen.');}
-    remote={id:profile.id,model:auth.model,url:profile.url,encryptedToken:profile.encryptedToken};
+    remote={id:profile.id,model:auth.model,url:profile.url,encryptedToken:profile.encryptedToken,
+      diarize:auth.diarize===true,speaker_count:auth.speaker_count||'auto'};
   }else recordCaptureAuthorization=null;
   let liveSession=null,liveClient=null;
   if(remote){
@@ -210,8 +211,14 @@ async function stopCapture(id){
         if(lastState&&!lastState.busy&&!lastState.recording&&lastState.project){done();resolve();}
       });
       if(c.liveError)throw c.liveError;
-      await backend.request('remote_live_commit',{segments:c.liveSegments});
-      send({type:'remote_operation',data:{state:'done',message:'Live-Servertranskript übernommen.'}});
+      if(c.remote.diarize){
+        await backend.request('remote_transcribe',{url:c.remote.url,token:remoteProfiles.decrypt(remoteProfiles.find(c.remote.id)),
+          model:c.remote.model,diarize:true,speaker_count:c.remote.speaker_count});
+        send({type:'remote_operation',data:{state:'working',message:'Live-Text erstellt · Server trennt jetzt die Sprecher im vollständigen Audio …'}});
+      }else{
+        await backend.request('remote_live_commit',{segments:c.liveSegments});
+        send({type:'remote_operation',data:{state:'done',message:'Live-Servertranskript übernommen.'}});
+      }
     }catch(error){send({type:'remote_operation',data:{state:'error',message:'Servertranskription fehlgeschlagen: '+error.message+' Die Aufnahme bleibt lokal erhalten.'}});}
     finally{await c.liveClient?.delete(c.liveSession.id).catch(()=>{});}
   }
@@ -315,8 +322,10 @@ else{
         let checked;
         try{checked=await remoteProfiles.test({id:profile.id});}catch(error){send({type:'remote_operation',data:{state:'error',message:'Server nicht erreichbar: '+error.message}});throw error;}
         if(!checked.asr||!checked.live||checked.missingScopes.length||!checked.models.some(item=>item.type==='asr'&&item.id===model))throw new Error('Server-Live-ASR oder ausgewähltes Whisper-Modell ist nicht verfügbar.');
-        const snapshot={id:profile.id,model,url:profile.url,encryptedToken:profile.encryptedToken};
-        const consent=await dialog.showMessageBox(win,{type:'question',message:'Live-Transkript auf dem Server erstellen?',detail:'Ziel: '+profile.name+' · '+profile.url+' · Modell '+model+'\nAudio wird während der Aufnahme in kurzen Abschnitten über HTTPS übertragen. Vorläufige Textabschnitte erscheinen laufend; das Original bleibt lokal. Nach dem Stoppen wird der letzte Abschnitt abgeschlossen.',buttons:['Abbrechen','Live-Aufnahme starten'],defaultId:0,cancelId:0});
+        const diarize=lastState?.settings?.diarize===true;
+        if(diarize&&!checked.diarization)throw new Error('Dieses Serverprofil hat kein Sprechermodell.');
+        const snapshot={id:profile.id,model,url:profile.url,encryptedToken:profile.encryptedToken,diarize,speaker_count:lastState?.settings?.speaker_count||'auto'};
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Live-Transkript auf dem Server erstellen?',detail:'Ziel: '+profile.name+' · '+profile.url+' · Modell '+model+'\nAudio wird während der Aufnahme in kurzen Abschnitten über HTTPS übertragen. Vorläufige Textabschnitte erscheinen laufend; das Original bleibt lokal.'+(diarize?' Nach der Aufnahme wird das vollständige Audio ein zweites Mal für die Sprechertrennung zum Server übertragen.':''),buttons:['Abbrechen','Live-Aufnahme starten'],defaultId:0,cancelId:0});
         if(consent.response!==1){send({type:'remote_operation',data:{state:'ready',message:'Server bereit · Übertragung abgebrochen.'}});return false;}
         const current=remoteProfiles.find(profile.id);
         if(current.url!==snapshot.url||current.encryptedToken!==snapshot.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut prüfen.');
@@ -340,8 +349,10 @@ else{
         if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Transkription benötigt eine Windows-Projektlaufzeit.');
         if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
         if(!lastState?.project)throw new Error('Bitte zuerst eine Aufnahme oder ein Projekt öffnen.');
-        if(lastState.settings?.diarize)throw new Error('Server-Sprechertrennung ist noch nicht verfügbar. Bitte in den Transkriptionseinstellungen deaktivieren.');
         const profile=remoteProfiles.find(data.id);
+        const discovery=await remoteProfiles.test({id:data.id});
+        if(!discovery.asr||discovery.missingScopes.length)throw new Error('Servertranskription oder erforderliche Berechtigungen sind nicht verfügbar.');
+        if(lastState.settings?.diarize&&!discovery.diarization)throw new Error('Dieses Serverprofil hat kein Sprechermodell. Wähle lokal oder deaktiviere „Sprecher unterscheiden“.');
         const snapshot=lastState;
         const consent=await dialog.showMessageBox(win,{type:'question',message:'Audiofassung an KI-Server übertragen?',detail:'Ziel: '+profile.name+' · '+profile.url+'\nEs wird ausschließlich die aktuell geschnittene Audiofassung übertragen. Das Transkript wird lokal übernommen. Nur freigegebene Testdaten verwenden.',buttons:['Abbrechen','Übertragen und transkribieren'],defaultId:0,cancelId:0});
         if(consent.response!==1)return false;
@@ -350,7 +361,8 @@ else{
         if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
         const model=data.model;
         if(typeof model!=='string'||!['tiny','base','small','medium','large-v3'].includes(model))throw new Error('Ungültiges Server-Whisper-Modell.');
-        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current),model});
+        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current),model,
+          diarize:!!lastState.settings?.diarize,speaker_count:lastState.settings?.speaker_count||'auto'});
       }
       if(action==='save')return remoteProfiles.save(data);
       if(action==='remove')return remoteProfiles.remove(data.id);

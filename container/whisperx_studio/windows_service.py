@@ -309,8 +309,11 @@ class WindowsService(base.DesktopService):
         model = data.get("model", settings["asr_model"])
         if model not in RemoteASR.MODELS:
             raise ValueError("Ungültiges Whisper-Modell für die Servertranskription.")
-        if settings["diarize"]:
-            raise ValueError("Server-Sprechertrennung noch nicht verfügbar. Bitte explizit deaktivieren.")
+        diarize = data.get("diarize", settings["diarize"])
+        speaker_count = data.get("speaker_count", settings["speaker_count"])
+        if not isinstance(diarize, bool) or (speaker_count != "auto" and
+                (not str(speaker_count).isdigit() or not 1 <= int(speaker_count) <= 15)):
+            raise ValueError("Ungültige Sprechertrennungseinstellung.")
         revision = core.fingerprint(self.project)
         target = Path(self.project["directory"]) / ("remote-" + base.uuid.uuid4().hex + ".wav")
         self.status = "Geschnittene Audiofassung wird vorbereitet …"
@@ -339,7 +342,8 @@ class WindowsService(base.DesktopService):
             self.doc.render(target, cancel=cancel)
             RemoteASR(data["url"], data["token"]).transcribe(
                 target, model, settings["language"], cancel, progress,
-                lambda job: self.log("Remote-ASR-Auftrag: " + job), commit=commit)
+                lambda job: self.log("Remote-ASR-Auftrag: " + job), commit=commit,
+                diarize=diarize, speaker_count=speaker_count)
         finally:
             target.unlink(missing_ok=True)
 
@@ -389,8 +393,6 @@ class WindowsService(base.DesktopService):
             return True
         if action == "remote_transcribe":
             self.require_project()
-            if self.settings["diarize"]:
-                raise ValueError("Server-Sprechertrennung noch nicht verfügbar. Bitte explizit deaktivieren.")
             if not isinstance(data.get("url"), str) or not isinstance(data.get("token"), str):
                 raise ValueError("Ungültiges Serverprofil.")
             self.start_job("Servertranskription", lambda cancel: self.remote_transcribe_work(data, cancel))
