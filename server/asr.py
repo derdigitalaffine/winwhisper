@@ -4,6 +4,7 @@ import math
 import os
 import re
 import signal
+import shutil
 import struct
 import subprocess
 import sys
@@ -99,6 +100,7 @@ def decode_opus(source, store, run=subprocess.run):
 def _decode_opus_locked(source, store, run):
     source = Path(source)
     directory = Path(tempfile.mkdtemp(prefix="asr-decode-", dir=store.audio_dir))
+    raw_target = directory / "canonical.pcm"
     target = directory / "canonical.wav"
     common = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"]
     # ffprobe does not support ffmpeg's -nostdin option.
@@ -122,27 +124,34 @@ def _decode_opus_locked(source, store, run):
         if disk.f_bavail * disk.f_frsize < expected_size + 128 * 1024**2:
             raise JobError(507, "insufficient_storage")
         command = ["ffmpeg", *common, "-i", str(source), "-map", "0:a:0", "-vn",
-                   "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-fs", str(MAX_AUDIO),
-                   "-f", "wav", str(target)]
+                   "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-fs", str(MAX_AUDIO - 44),
+                   "-f", "s16le", str(raw_target)]
         run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, timeout=1800, check=True)
-        size = target.stat().st_size
-        if size > MAX_AUDIO:
+        pcm_size = raw_target.stat().st_size
+        size = pcm_size + 44
+        if size > MAX_AUDIO or pcm_size % 2:
             raise JobError(413, "audio_too_large")
+        # Build our canonical 44-byte PCM WAV header. FFmpeg's WAV muxer may
+        # add LIST/INFO chunks that the strict WAV validator intentionally rejects.
+        header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + pcm_size, b"WAVE",
+                             b"fmt ", 16, 1, 1, 16000, 32000, 2, 16, b"data", pcm_size)
+        with target.open("xb") as output, raw_target.open("rb") as pcm:
+            output.write(header)
+            shutil.copyfileobj(pcm, output, 1024 * 1024)
+        raw_target.unlink()
         with target.open("rb") as audio:
             validate_header(audio.read(44), size)
-        decoded_duration = (size - 44) / 32000
+        decoded_duration = pcm_size / 32000
         # Reject truncated output (including ffmpeg's -fs safety stop) and
         # mismatched container duration; never silently transcribe a prefix.
         if abs(decoded_duration - duration) > 1.0:
             raise JobError(400, "invalid_opus_duration")
         return target
     except JobError:
-        import shutil
         shutil.rmtree(directory, ignore_errors=True)
         raise
     except (OSError, ValueError, subprocess.SubprocessError):
-        import shutil
         shutil.rmtree(directory, ignore_errors=True)
         raise JobError(400, "invalid_opus_audio") from None
 
