@@ -119,6 +119,7 @@ class GpuDiagnostics{
     return this.flight;
   }
   async _snapshot(transcriptionDevice){
+    if(this.runtime.mode==='thin')return {timestamp:new Date(this.clock()).toISOString(),mode:'thin',gpu:{devices:[],reason:'KI-Betrieb auf Server'},cuda:{status:'disabled',reason:'Keine lokale KI-Laufzeit'},ollama:{status:'disabled',reason:'Kein lokales Ollama'},whisperx:{selected:'remote',configured:'Serverbetrieb',setupGpu:false}};
     const selected=["auto","gpu","cpu"].includes(transcriptionDevice)?transcriptionDevice:"auto";
     const [gpu,cuda,ollama]=await Promise.all([this.nvidia(),this.cuda(),this.ollama()]);
     const active=this.runtime.active;

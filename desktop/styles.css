@@ -2729,3 +2729,9 @@ button[hidden],
 .setup-quick [hidden]{display:none!important}
 #setupQuickStatus{font-weight:600;color:#294a40;min-height:1.6em}
 #setupAdvanced>summary{cursor:pointer;font-weight:600;padding:12px 0}
+
+.remote-setup{border:1px solid var(--border,#d4ddd9);border-radius:10px;padding:14px;margin-bottom:16px;}
+.remote-setup summary{font-weight:650;cursor:pointer;}
+.remote-setup .input-group{margin:10px 0;}
+.remote-setup input,.remote-setup select{width:100%;min-width:0;}
+.remote-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55;}

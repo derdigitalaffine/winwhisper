@@ -255,21 +255,61 @@ class DockerRuntime extends EventEmitter{
   async stop(){let owner;try{owner=await this.run(this.docker,['inspect','--format','{{index .Config.Labels "io.winwhisper.owner"}}',this.name],{timeout:5000});}catch{return;}if(owner.trim()===this.owner)await this.run(this.docker,['stop','--time','12',this.name],{timeout:18000});}
 }
 
+// Separate virtual environment; never mutate the local ML installation.
+class ThinWindowsRuntime extends NativeWindowsRuntime{
+  constructor(options){
+    super(options);
+    this.runtimeRoot=path.join(this.workspace,'runtime','thin');
+    this.venv=path.join(this.runtimeRoot,'venv');
+    this.python=path.join(this.venv,'Scripts','python.exe');
+    this.configFile=path.join(this.runtimeRoot,'runtime.json');
+    this.requirements=path.join(this.enginePath,'requirements-thin-windows.txt');
+    this.entry=path.join(this.enginePath,'thin_entry.py');
+    fs.mkdirSync(this.runtimeRoot,{recursive:true});
+  }
+  findOllama(){return null;}
+  _env(){return {...super._env(),WINWHISPER_PLATFORM:'windows-thin',WINWHISPER_OLLAMA:''};}
+  async _healthCheck(){
+    if(!fs.existsSync(this.python)||!fs.existsSync(this.entry)||!fs.existsSync(this.requirements))return {ok:false,error:'Projektlaufzeit fehlt.'};
+    try{
+      await this.run(this.python,['-c','import numpy,imageio_ffmpeg; from whisperx_studio.thin_service import ThinService; print("ok")'],{timeout:30000,cwd:this.enginePath,env:this._env()});
+      return {ok:true};
+    }catch{return {ok:false,error:'Projektlaufzeit unvollständig.'};}
+  }
+  async inspect(){
+    const python=fs.existsSync(this.python);
+    if(python&&this._config().version===1&&!this.health)this.health=await this._healthCheck();
+    const ready=python&&this._config().version===1&&!!this.health?.ok;
+    return {mode:'thin',runtime:'thin',runtimeLabel:'Windows-Projektlaufzeit (Serverbetrieb)',native:true,python,engine:ready,image:ready,ollama:false,gpu:false,device:'remote',workspace:this.workspace,platform:this.platform,ready,error:ready?'':'Schlanke Projektlaufzeit muss eingerichtet werden.'};
+  }
+  async _prepare(){
+    if(!fs.existsSync(this.requirements)||!fs.existsSync(this.entry))throw Error('Dateien der Projektlaufzeit fehlen.');
+    if((await this.inspect()).ready)return this.inspect();
+    await this._ensureVenv();
+    this.log('Installiere ausschließlich NumPy und FFmpeg für die Projektverwaltung …');
+    await this.run(this.python,['-m','pip','install','--only-binary=:all:','--disable-pip-version-check','--no-input','--timeout','120','--retries','5','-r',this.requirements],{timeout:20*60*1000,cwd:this.enginePath,env:this._env(),onLine:t=>this.log(t)});
+    this.health=await this._healthCheck();
+    if(!this.health.ok)throw Error(this.health.error);
+    atomicJSON(this.configFile,{version:1});
+    return this.inspect();
+  }
+}
+
 class RuntimeManager extends EventEmitter{
   constructor(options){
     super();this.workspace=path.resolve(options.workspace);this.platform=options.platform||process.platform;this.configFile=path.join(this.workspace,'runtime-choice.json');
-    this.native=new NativeWindowsRuntime(options);this.docker=new DockerRuntime(options);
-    for(const runtime of [this.native,this.docker])runtime.on('log',message=>this.emit('log',message));
-    const saved=readJSON(this.configFile,{}).mode;this.mode=['native','docker'].includes(saved)?saved:(this.platform==='win32'?'native':'docker');
-    if(this.platform!=='win32'&&this.mode==='native')this.mode='docker';
+    this.native=new NativeWindowsRuntime(options);this.docker=new DockerRuntime(options);this.thin=new ThinWindowsRuntime(options);
+    for(const runtime of [this.native,this.docker,this.thin])runtime.on('log',message=>this.emit('log',message));
+    const saved=readJSON(this.configFile,{}).mode;this.mode=['native','docker','thin'].includes(saved)?saved:(this.platform==='win32'?'native':'docker');
+    if(this.platform!=='win32'&&this.mode!=='docker')this.mode='docker';
   }
-  get active(){return this.mode==='native'?this.native:this.docker;}
+  get active(){return this.mode==='thin'?this.thin:this.mode==='native'?this.native:this.docker;}
   get flight(){return this.active.flight||this.active.startFlight;}
-  async select(mode){if(!['native','docker'].includes(mode))throw new Error('Unbekannte Laufzeit.');if(mode==='native'&&this.platform!=='win32')throw new Error('Windows nativ ist nur unter Windows verfügbar.');this.mode=mode;atomicJSON(this.configFile,{version:1,mode});return this.inspect();}
-  async inspect(){const result=await this.active.inspect();return {...result,mode:this.mode,availableModes:this.platform==='win32'?['native','docker']:['docker']};}
+  async select(mode){if(!['native','docker','thin'].includes(mode))throw new Error('Unbekannte Laufzeit.');if(mode!=='docker'&&this.platform!=='win32')throw new Error('Windows nativ ist nur unter Windows verfügbar.');this.mode=mode;atomicJSON(this.configFile,{version:1,mode});return this.inspect();}
+  async inspect(){const result=await this.active.inspect();return {...result,mode:this.mode,availableModes:this.platform==='win32'?['native','docker','thin']:['docker']};}
   prepare(options){return this.active.prepare(options);}
   start(){return this.active.start();}
   stop(){return this.active.stop();}
 }
 
-module.exports={RuntimeManager,NativeWindowsRuntime,DockerRuntime,run,nvidiaSmi};
+module.exports={RuntimeManager,NativeWindowsRuntime,ThinWindowsRuntime,DockerRuntime,run,nvidiaSmi};

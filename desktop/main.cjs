@@ -1,5 +1,5 @@
 "use strict";
-const {app,BrowserWindow,ipcMain,dialog,shell,session,protocol,net}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,session,protocol,net,safeStorage}=require('electron');
 const fs=require('node:fs');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
@@ -7,6 +7,7 @@ const {randomUUID}=require('node:crypto');
 const {RuntimeManager,run}=require('./runtime.cjs');
 const {GpuDiagnostics}=require('./gpu-diagnostics.cjs');
 const {Backend}=require('./backend.cjs');
+const {RemoteProfiles}=require('./remote-server.cjs');
 const {WorkspaceFiles}=require('./files.cjs');
 const {WavWriter,repairRecordings}=require('./wav.cjs');
 const profiles=require('./profiles.json');
@@ -14,7 +15,7 @@ app.setName('WinWhisper Studio');
 if(process.platform==='win32')app.setAppUserModelId('de.local.winwhisper.studio');
 const TRUSTED='winwhisper://app/index.html';
 protocol.registerSchemesAsPrivileged([{scheme:'winwhisper',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
-let win,runtime,gpuDiagnostics,backend,files,lastState=null,capture=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false,systemSetupFlight=null;
+let win,runtime,gpuDiagnostics,backend,files,remoteProfiles,lastState=null,capture=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false,systemSetupFlight=null;
 const resourceRoot=()=>app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..');
 const allowed=new Set(['init','refresh','logs','cancel','waveform','settings','transcribe','generate','setup_speakers','metadata','update_segment','speakers','cut','trim','undo','model_pull','warmup_asr','remove_asr']);
 
@@ -64,12 +65,13 @@ async function command(action,data={}){
     return recover();
   }
   if(action==='refresh')return recover();
+  if(runtime.mode==='thin'&&action==='transcribe')throw new Error('Serverbetrieb: Bitte unter Einrichtung → Zentraler KI-Server die Remote-Transkription starten.');
   if(!backend.child)throw new Error('Bitte zuerst unter „Einrichtung“ die lokale KI-Laufzeit starten.');
   return backend.request(action,data);
 }
 async function chooseFile(mode,data={}){
   if(fileTransfer||lastState?.busy||lastState?.recording||capture)throw new Error('Bitte zuerst die Aufnahme oder Verarbeitung beenden.');
-  if(!backend.child)throw new Error('Bitte zuerst die lokale KI-Laufzeit einrichten und starten.');
+  if(!backend.child)throw new Error('Bitte zuerst die lokale Projektlaufzeit einrichten und starten.');
   fileTransfer=true;receive({type:'state',data:lastState||emptyState()});
   try {
   const open={audio:['Audio oder Video öffnen',[{name:'Audio / Video',extensions:['wav','mp3','m4a','flac','ogg','opus','aac','wma','aiff','mp4','mkv','webm','mov']},{name:'Alle Dateien',extensions:['*']}]],project:['Projekt öffnen',[{name:'WinWhisper-Projekt',extensions:['json']}]],transcript:['WhisperX-Transkript importieren',[{name:'JSON',extensions:['json']}]]};
@@ -177,7 +179,8 @@ else{
     runtime=new RuntimeManager({workspace:path.join(app.getPath('userData'),'workspace'),resources});
     gpuDiagnostics=new GpuDiagnostics(runtime);
     files=new WorkspaceFiles(runtime.workspace);backend=new Backend(runtime);
-    const assets=new Set(['index.html','styles.css','app.js','renderer-core.js','setup.js','native-recorder.js','pcm-worklet.js','icon.svg','icon.png']);
+    remoteProfiles=new RemoteProfiles({file:path.join(app.getPath('userData'),'remote-profiles.json'),storage:safeStorage,fetcher:(...args)=>net.fetch(...args)});
+    const assets=new Set(['index.html','styles.css','app.js','renderer-core.js','setup.js','remote-setup.js','native-recorder.js','pcm-worklet.js','icon.svg','icon.png']);
     protocol.handle('winwhisper',request=>{
       const url=new URL(request.url);
       if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
@@ -207,6 +210,46 @@ else{
     ipcMain.handle('studio:recent',(e,file)=>{checkSender(e);if(!lastState?.recent.some(r=>r.path===file))throw new Error('Projekt ist nicht in der Bibliothek.');return backend.request('open_project',{path:file});});
     ipcMain.handle('studio:audio',async(e,action,data={})=>{checkSender(e);if(action==='start')return startCapture();if(action==='append')return appendCapture(data.id,data.sequence,data.pcm);if(action==='stop')return stopCapture(data.id);throw new Error('Ungültige Audioaktion.');});
     ipcMain.handle('studio:gpu-diagnostics',(e)=>{checkSender(e);return gpuDiagnostics.snapshot({transcriptionDevice:lastState?.settings?.device||'auto'});});
+    let remoteTestFlight=false;
+    ipcMain.handle('studio:remote-profile',async(e,action,data={})=>{
+      checkSender(e);
+      if(action==='list')return remoteProfiles.list();
+      if(action==='test'||action==='smoke'){
+        if(remoteTestFlight)throw new Error('Ein Server-Verbindungstest läuft bereits.');
+        remoteTestFlight=true;
+        try{return await (action==='test'?remoteProfiles.test(data):remoteProfiles.smoke(data));}
+        finally{remoteTestFlight=false;}
+      }
+      if(action==='report'){
+        if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Auswertungen benötigen eine Windows-Projektlaufzeit.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        if(!lastState?.segments?.length)throw new Error('Bitte zuerst ein Transkript erstellen.');
+        const profile=remoteProfiles.find(data.id),snapshot=lastState;
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Transkript an KI-Server übertragen?',detail:'Ziel: '+profile.name+' · '+profile.url+'\nÜbertragen werden Transkript, Sprecherbezeichnungen, Sitzungsangaben und Auswertungsoptionen. Keine Audiodatei. Nur freigegebene Testdaten verwenden.',buttons:['Abbrechen','Übertragen und auswerten'],defaultId:0,cancelId:0});
+        if(consent.response!==1)return false;
+        if(lastState!==snapshot||fileTransfer||capture||!backend.child)throw new Error('Projektzustand hat sich geändert. Bitte erneut versuchen.');
+        const current=remoteProfiles.find(data.id);
+        if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
+        return backend.request('remote_generate',{url:current.url,token:remoteProfiles.decrypt(current),kind:data.kind,models:data.models,options:data.options});
+      }
+      if(action==='transcribe'){
+        if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Transkription benötigt eine Windows-Projektlaufzeit.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        if(!lastState?.project)throw new Error('Bitte zuerst eine Aufnahme oder ein Projekt öffnen.');
+        if(lastState.settings?.diarize)throw new Error('Server-Sprechertrennung ist noch nicht verfügbar. Bitte in den Transkriptionseinstellungen deaktivieren.');
+        const profile=remoteProfiles.find(data.id);
+        const snapshot=lastState;
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Audiofassung an KI-Server übertragen?',detail:'Ziel: '+profile.name+' · '+profile.url+'\nEs wird ausschließlich die aktuell geschnittene Audiofassung übertragen. Das Transkript wird lokal übernommen. Nur freigegebene Testdaten verwenden.',buttons:['Abbrechen','Übertragen und transkribieren'],defaultId:0,cancelId:0});
+        if(consent.response!==1)return false;
+        if(lastState!==snapshot||fileTransfer||capture||!backend.child)throw new Error('Projektzustand hat sich geändert. Bitte erneut versuchen.');
+        const current=remoteProfiles.find(data.id);
+        if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
+        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current)});
+      }
+      if(action==='save')return remoteProfiles.save(data);
+      if(action==='remove')return remoteProfiles.remove(data.id);
+      throw new Error('Unbekannte Serverprofilaktion.');
+    });
     ipcMain.handle('studio:setup',async(e,action,data={})=>{
       checkSender(e);
       if(action==='status')return runtime.inspect();

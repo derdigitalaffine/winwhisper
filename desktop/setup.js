@@ -8,7 +8,7 @@
     <section class="setup-quick" id="setupQuick">
       <p class="eyebrow">EMPFOHLENER SCHNELLSTART</p>
       <h3 id="setupQuickTitle">WinWhisper startklar machen</h3>
-      <p>Wir installieren die lokale Transkriptionsumgebung, erkennen die passende Hardware und laden dein Sprachmodell. Keine Docker- oder WSL-Einrichtung nötig. Internet und mehrere GB freier Speicher werden benötigt; deine Aufnahmen bleiben lokal.</p>
+      <p id="setupQuickDescription">Wir installieren die lokale Transkriptionsumgebung, erkennen die passende Hardware und laden dein Sprachmodell. Keine Docker- oder WSL-Einrichtung nötig. Internet und mehrere GB freier Speicher werden benötigt; deine Aufnahmen bleiben lokal.</p>
       <ol class="setup-steps" aria-label="Einrichtungsfortschritt">
         <li id="setupStepEngine">1 · Transkriptionsumgebung prüfen</li>
         <li id="setupStepModel">2 · Sprachmodell prüfen</li>
@@ -21,7 +21,7 @@
     </section>
     <details id="setupAdvanced"><summary>Erweiterte Einrichtung und Reparatur</summary>
     <p>WhisperX kann direkt unter Windows laufen. <strong>Windows nativ</strong> ist der empfohlene Weg und benötigt weder WSL noch Docker. Docker/WSL bleibt als Kompatibilitätsmodus verfügbar.</p>
-    <label class="input-group"><span>Lokale Laufzeit</span><select id="setupRuntime"><option value="native">Windows nativ · empfohlen</option><option value="docker">Docker / WSL 2 · erweitert</option></select></label>
+    <label class="input-group"><span>Lokale Laufzeit</span><select id="setupRuntime"><option value="native">Windows nativ · empfohlen</option><option value="thin">Zentraler Server · schlanke Projektlaufzeit</option><option value="docker">Docker / WSL 2 · erweitert</option></select></label>
     <div class="setup-status"><span id="setupDocker"></span><span id="setupEngine"></span><span id="setupDevice"></span><span id="setupOllama"></span></div>
     <section data-runtime-native>
       <h3>1 · WhisperX direkt unter Windows</h3>
@@ -40,6 +40,7 @@
       <label>Verarbeitung <select id="setupDockerMode"><option value="auto">Automatisch · NVIDIA-GPU, sonst CPU</option><option value="cpu">Nur CPU</option><option value="gpu">NVIDIA-GPU erforderlich</option></select></label>
       <div class="setup-actions"><button class="btn btn-teal" data-setup="prepare">Docker-Laufzeit einrichten</button><button class="btn btn-white" data-setup="start">Vorhandene Umgebung starten</button><button class="btn btn-white" data-setup="restart">Umgebung neu starten</button></div>
     </section>
+    <section data-runtime-thin hidden><h3>Schlanke Windows-Projektlaufzeit</h3><p>Nur Python, NumPy und FFmpeg für Aufnahme, Import, Schnitt, Projekte und Exporte. WhisperX, PyTorch, CUDA und Ollama werden nicht installiert. Serverprofile oben konfigurieren.</p><div class="setup-actions"><button class="btn btn-teal" data-setup="prepare">Projektlaufzeit einrichten</button><button class="btn btn-white" data-setup="start">Vorhandene Umgebung starten</button></div></section>
     <details id="gpuDiagnosticsPanel" class="gpu-diagnostics">
       <summary>GPU-Diagnose · Live-Auslastung und KI-Beschleunigung</summary>
       <p>Diese Werte werden nur bei geöffnetem Bereich alle 5 Sekunden aktualisiert. Die Auslastung von nvidia-smi gilt für die gesamte Grafikkarte – nicht nur für WinWhisper. Ollama zeigt die Speicherverteilung aktuell geladener Modelle.</p>
@@ -68,6 +69,7 @@
   const ollamaStatus=document.getElementById('setupOllama');
   const nativeSection=body.querySelector('[data-runtime-native]');
   const dockerSection=body.querySelector('[data-runtime-docker]');
+  const thinSection=body.querySelector('[data-runtime-thin]');
   const dockerMode=document.getElementById('setupDockerMode');
   const asrModel=document.getElementById('setupAsrModel');
   const logDetails=body.querySelector('[data-setup-log]');
@@ -124,13 +126,14 @@
     const saved=serviceState.settings&&serviceState.settings.asr_model;
     if(saved&&!quickPhase&&[...(asrModel.options||[])].some(option=>option.value===saved))asrModel.value=saved;
     const info=currentWhisperInfo(),name=asrNames[asrModel.value]||asrModel.value;
-    if(info.installed){$('setupAsrState').textContent=`Whisper ${name} · installiert${info.size_mb?` · model.bin ${info.size_mb} MB`:''} · für Transkriptionen ausgewählt`;}
+    if(lastStatus.mode==='thin'){$('setupAsrState').textContent='Whisper '+name+' · Servermodell bei Auftrag prüfen (keine lokale Installation).';}
+    else if(info.installed){$('setupAsrState').textContent=`Whisper ${name} · installiert${info.size_mb?` · model.bin ${info.size_mb} MB`:''} · für Transkriptionen ausgewählt`;}
     else if(info.cached){$('setupAsrState').textContent=`Whisper ${name} · unvollständiger lokaler Cache vorhanden · entfernen und neu installieren empfohlen`;}
     else{$('setupAsrState').textContent=`Whisper ${name} · nicht lokal installiert${saved===asrModel.value?' · ausgewählt':''}`;}
     updateDisabled();
   }
   function maybeOfferModelSetup(){
-    if(initialModelCheck||!lastStatus.ready||!serviceState.whisper_models)return;
+    if(initialModelCheck||lastStatus.mode==='thin'||!lastStatus.ready||!serviceState.whisper_models)return;
     initialModelCheck=true;
     if(!serviceState.project&&!stateBusy&&!currentWhisperInfo().installed&&!$('runtimeDialog').open)show();
   }
@@ -138,6 +141,21 @@
     const ready=!!lastStatus.ready,installed=!!currentWhisperInfo().installed;
     const downloading=!!serviceState.busy&&serviceState.operation==='Whisper-Modell herunterladen';
     const native=lastStatus.mode!=='docker';
+    const thin=lastStatus.mode==='thin';
+    $('setupQuickDescription').textContent=thin?'Die schlanke Projektlaufzeit installiert keine KI-Modelle. Aufnahme, Projekte und Audioeditor bleiben lokal; Remote-ASR wird ausdrücklich über ein Serverprofil gestartet.':'Wir installieren die lokale Transkriptionsumgebung, erkennen die passende Hardware und laden dein Sprachmodell. Keine Docker- oder WSL-Einrichtung nötig. Internet und mehrere GB freier Speicher werden benötigt; deine Aufnahmen bleiben lokal.';
+    if(thin){
+      $('setupQuickTitle').textContent=ready?'Projektlaufzeit bereit':'Projektlaufzeit einrichten';
+      $('setupStepEngine').textContent=(ready?'✓':'1 ·')+' Lokaler Projektkern';
+      $('setupStepModel').textContent='2 · Serverprofil separat konfigurieren';
+      $('setupStepReady').textContent='3 · Servertranskription ausdrücklich starten';
+      $('setupQuickStatus').textContent=taskError||(ready?'Projektkern bereit. Zentralen KI-Server konfigurieren.':'Nur die lokalen Audio-Abhängigkeiten installieren.');
+      $('setupQuickStart').textContent='Schlanke Projektlaufzeit einrichten';
+      $('setupQuickStart').hidden=ready;
+      $('setupQuickStart').disabled=working||stateBusy;
+      $('setupReadyClose').hidden=!ready||working;
+      $('setupCancelDownload').hidden=true;
+      return;
+    }
     const complete=ready&&installed&&!working&&!downloading&&!taskError;
     $('setupQuickTitle').textContent=complete?'WinWhisper ist startklar':'WinWhisper startklar machen';
     $('setupStepEngine').textContent=(ready?'✓':'1 ·')+' Transkriptionsumgebung '+(ready?'bereit':quickPhase==='engine'?'wird eingerichtet …':'einrichten');
@@ -153,8 +171,8 @@
   }
   function updateDisabled(){
     const ready=!!lastStatus.ready,hasOllama=lastStatus.mode==='docker'||!!lastStatus.ollama,info=currentWhisperInfo();
-    $('setupAsr').disabled=working||stateBusy||!ready;
-    $('setupAsrRemove').disabled=working||stateBusy||!ready||!info.cached;
+    $('setupAsr').disabled=working||stateBusy||!ready||lastStatus.mode==='thin';
+    $('setupAsrRemove').disabled=working||stateBusy||!ready||!info.cached||lastStatus.mode==='thin';
     asrModel.disabled=working||stateBusy;
     $('setupGemma').disabled=working||stateBusy||!ready||!hasOllama;
     $('setupQwen').disabled=working||stateBusy||!ready||!hasOllama;
@@ -163,13 +181,13 @@
   function display(status){
     lastStatus=status||{};
     const mode=status.mode||'native';runtimeSelect.value=mode;
-    nativeSection.hidden=mode!=='native';dockerSection.hidden=mode!=='docker';
-    if(mode==='docker'&&!status.ready)$('setupAdvanced').open=true;
+    nativeSection.hidden=mode!=='native';dockerSection.hidden=mode!=='docker';if(thinSection)thinSection.hidden=mode!=='thin';
+    if(mode==='thin'||mode==='docker'&&!status.ready)$('setupAdvanced').open=true;
     $('setupSummary').textContent=activeWhisperStatus||(status.ready?`${status.runtimeLabel||'Lokale Umgebung'} bereit.`:(status.error||'Lokale Umgebung muss noch eingerichtet werden.'));
-    $('setupDocker').textContent=mode==='native'?'Laufzeit · Windows nativ':(status.docker?(status.linux?'Docker · Linux bereit':'Docker · Linux-Container fehlen'):'Docker · nicht bereit');
-    $('setupEngine').textContent=(status.engine||status.image)?'WhisperX · installiert':'WhisperX · noch nicht installiert';
+    $('setupDocker').textContent=mode==='thin'?'Laufzeit · Projektkern':mode==='native'?'Laufzeit · Windows nativ':(status.docker?(status.linux?'Docker · Linux bereit':'Docker · Linux-Container fehlen'):'Docker · nicht bereit');
+    $('setupEngine').textContent=mode==='thin'?(status.ready?'Projektkern · installiert':'Projektkern · fehlt'):(status.engine||status.image)?'WhisperX · installiert':'WhisperX · noch nicht installiert';
     $('setupDevice').textContent=status.gpu?'Verarbeitung · NVIDIA-GPU':'Verarbeitung · CPU / noch ungeprüft';
-    ollamaStatus.textContent=mode==='docker'?(status.ollama?'Ollama · im Container':'Ollama · noch nicht bereit'):(status.ollama?'Ollama · installiert':'Ollama · optional, nicht installiert');
+    ollamaStatus.textContent=mode==='thin'?'KI · zentraler Server':mode==='docker'?(status.ollama?'Ollama · im Container':'Ollama · noch nicht bereit'):(status.ollama?'Ollama · installiert':'Ollama · optional, nicht installiert');
     $('setupWorkspace').textContent=status.workspace||'';
     updateWhisperUi();
     maybeOfferModelSetup();
@@ -184,7 +202,7 @@
   }
   runtimeSelect.addEventListener('change',()=>{
     const selected=runtimeSelect.value;
-    task(null,async()=>{display(await api.setup('select',{mode:selected}));log(selected==='native'?'Windows nativ ausgewählt. Docker und WSL werden hierfür nicht benötigt.':'Docker / WSL 2 als Kompatibilitätsmodus ausgewählt.');});
+    task(null,async()=>{display(await api.setup('select',{mode:selected}));log(selected==='thin'?'Schlanke Projektlaufzeit ausgewählt. KI-Inferenz erfolgt nur nach explizitem Serverauftrag.':selected==='native'?'Windows nativ ausgewählt. Docker und WSL werden hierfür nicht benötigt.':'Docker / WSL 2 als Kompatibilitätsmodus ausgewählt.');});
   });
   asrModel.addEventListener('change',()=>{
     const model=asrModel.value;
@@ -204,6 +222,10 @@
     task(button,async()=>{
       if(action==='refresh')return refresh();
       if(action==='quick'){
+        if(lastStatus.mode==='thin'){
+          if(!lastStatus.ready)await api.setup('prepare',{device:'cpu'});else await api.setup('start');
+          display(await api.setup('status'));return;
+        }
         const model=asrModel.value||'small';
         logDetails.open=true;quickPhase='engine';updateQuick();
         if(!lastStatus.ready){
@@ -222,7 +244,10 @@
         }
       }else if(action==='prepare'){
         const mode=runtimeSelect.value,device=mode==='docker'?dockerMode.value:$('setupMode').value;
-        if(mode==='native'){
+        if(mode==='thin'){
+          logDetails.open=true;
+          await api.setup('prepare',{device:'cpu'});
+        }else if(mode==='native'){
           logDetails.open=true;
           log('WhisperX-Setup wird in der externen Setup-Routine gestartet. Bitte den installierten Python-/WhisperX-Ordner nicht parallel im App-Dialog ändern.');
           await api.setup('system',{action:'whisperx',device});
