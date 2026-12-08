@@ -43,6 +43,8 @@ def check_cancel(cancel):
 
 
 class RemoteASR:
+    MODELS = MODELS
+
     def __init__(self, url, token):
         self.scheme, self.host, self.port, self.base_path = endpoint(url)
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", token):

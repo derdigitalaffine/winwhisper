@@ -1,3 +1,7 @@
+# WinWhisper Studio 1.0.9 – Remote-ASR-Modellauswahl korrigiert
+
+- Behebt einen Fehler, bei dem der Windows-Dienst die freigegebenen Servermodelle über ein nicht vorhandenes Klassenattribut abfragte und dadurch Remote-ASR vor dem Upload abbrach.
+
 # WinWhisper Studio 1.0.8 – Serveraufnahme mit Fortschrittsanzeige
 
 - Servermodus transkribiert Mikrofonaufnahmen jetzt nach dem Stoppen: Die Datei bleibt bis zur ausdrücklichen Bestätigung lokal, wird danach an das ausgewählte Whisper-Modell gesendet und lokal ins Projekt übernommen.
