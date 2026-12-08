@@ -85,26 +85,28 @@ class LiveSessions:
             if len(self.sessions) >= MAX_SESSIONS:
                 self.asr.inference_lock.release()
                 raise JobError(429, "live_session_limit")
-        ident = uuid.uuid4().hex
-        folder = Path(tempfile.mkdtemp(prefix="live-", dir=self.store.audio_dir))
-        os.chmod(folder, 0o700)
-        audio, output = folder / "audio.wav", folder / "output"
-        output.mkdir(mode=0o700)
-        stop_file = folder / "stop.signal"
-        with audio.open("xb") as stream:
-            stream.write(wav_header(0))
-        device = "gpu" if self.asr.profile == "nvidia" else "cpu"
-        command = [sys.executable, "-u", str(self.script), "--audio", str(audio),
-                   "--output", str(output), "--stop-file", str(stop_file),
-                   "--model", model, "--language", language, "--device", device]
+        folder = None
         try:
+            ident = uuid.uuid4().hex
+            folder = Path(tempfile.mkdtemp(prefix="live-", dir=self.store.audio_dir))
+            os.chmod(folder, 0o700)
+            audio, output = folder / "audio.wav", folder / "output"
+            output.mkdir(mode=0o700)
+            stop_file = folder / "stop.signal"
+            with audio.open("xb") as stream:
+                stream.write(wav_header(0))
+            device = "gpu" if self.asr.profile == "nvidia" else "cpu"
+            command = [sys.executable, "-u", str(self.script), "--audio", str(audio),
+                       "--output", str(output), "--stop-file", str(stop_file),
+                       "--model", model, "--language", language, "--device", device]
             proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                                     errors="replace", bufsize=1, start_new_session=True,
                                     env=dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1",
                                              PYANNOTE_METRICS_ENABLED="0", DO_NOT_TRACK="1"))
         except Exception:
-            shutil.rmtree(folder, ignore_errors=True)
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
             self.asr.inference_lock.release()
             raise JobError(503, "live_worker_unavailable") from None
         session = {"owner": owner, "model": model, "language": language, "folder": folder,
@@ -165,11 +167,11 @@ class LiveSessions:
 
     def append(self, ident, owner, sequence, raw):
         session = self._get(ident, owner)
-        if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence != session["seq"]:
-            raise JobError(409, "live_sequence_mismatch")
         if not raw or len(raw) > MAX_CHUNK or len(raw) % 2:
             raise JobError(413 if len(raw) > MAX_CHUNK else 400, "invalid_live_audio")
         with session["session_lock"]:
+            if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence != session["seq"]:
+                raise JobError(409, "live_sequence_mismatch")
             if session["state"] in ("finished", "failed", "cancelled") or session["stop_file"].exists():
                 raise JobError(409, "live_session_closed")
             if 44 + session["samples"] * 2 + len(raw) > MAX_AUDIO:
