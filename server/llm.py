@@ -202,6 +202,11 @@ class Worker:
                 self.store.cleanup_audio()
                 item = self.store.claim()
                 if item is None:
+                    # Do not keep the shared ASR lock while idle. Live-ASR
+                    # sessions must be able to acquire it between job polls.
+                    if lock:
+                        lock.release()
+                        lock = None
                     self.stop.wait(0.5)
                     continue
                 job, payload = item
