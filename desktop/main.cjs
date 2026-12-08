@@ -244,7 +244,9 @@ else{
         if(lastState!==snapshot||fileTransfer||capture||!backend.child)throw new Error('Projektzustand hat sich geändert. Bitte erneut versuchen.');
         const current=remoteProfiles.find(data.id);
         if(current.url!==profile.url||current.encryptedToken!==profile.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut bestätigen.');
-        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current)});
+        const model=data.model;
+        if(typeof model!=='string'||!['tiny','base','small','medium','large-v3'].includes(model))throw new Error('Ungültiges Server-Whisper-Modell.');
+        return backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current),model});
       }
       if(action==='save')return remoteProfiles.save(data);
       if(action==='remove')return remoteProfiles.remove(data.id);

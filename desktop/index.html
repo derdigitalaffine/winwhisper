@@ -579,6 +579,13 @@
       <form id="settingsForm">
         <div class="dialog-scroll">
           <div class="form-grid">
+            <label class="input-group asr-target-group"
+              ><span>Verarbeitungsort</span
+              ><select id="asrExecution">
+                <option value="local">Lokal auf diesem Rechner</option>
+                <option value="server">WinWhisper-Server</option>
+              </select></label
+            ><div id="asr-target-spacer" class="asr-target-spacer"></div>
             <label class="input-group"
               ><span>Sprache der Aufnahme</span
               ><select id="asrLanguage">
@@ -608,6 +615,16 @@
                 <option value="auto">Automatisch · höchstens 15</option>
               </select></label
             >
+          </div>
+          <div id="asrRemoteControls" class="setting-block asr-remote-controls" hidden>
+            <div class="form-grid">
+              <label class="input-group"
+                ><span>Serverprofil</span><select id="asrServerProfile"></select></label
+              ><label class="input-group"
+                ><span>Whisper-Modell auf dem Server</span><select id="asrServerModel"></select></label
+            ></div>
+            <p id="asrRemoteStatus" class="form-note" role="status" aria-live="polite"></p>
+            <button type="button" class="text-button" id="asrConfigureServer">Serverprofil einrichten<span data-icon="arrow-right"></span></button>
           </div>
           <div class="setting-block">
             <label class="switch-label"

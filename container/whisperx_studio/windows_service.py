@@ -306,6 +306,9 @@ class WindowsService(base.DesktopService):
         from .remote_asr import RemoteASR
         self.require_project()
         settings = dict(self.settings)
+        model = data.get("model", settings["asr_model"])
+        if model not in RemoteASR.MODELS:
+            raise ValueError("Ungültiges Whisper-Modell für die Servertranskription.")
         if settings["diarize"]:
             raise ValueError("Server-Sprechertrennung noch nicht verfügbar. Bitte explizit deaktivieren.")
         revision = core.fingerprint(self.project)
@@ -335,7 +338,7 @@ class WindowsService(base.DesktopService):
         try:
             self.doc.render(target, cancel=cancel)
             RemoteASR(data["url"], data["token"]).transcribe(
-                target, settings["asr_model"], settings["language"], cancel, progress,
+                target, model, settings["language"], cancel, progress,
                 lambda job: self.log("Remote-ASR-Auftrag: " + job), commit=commit)
         finally:
             target.unlink(missing_ok=True)

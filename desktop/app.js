@@ -23,6 +23,20 @@
     selectedReport = null,
     selectedKind = "minutes",
     compareView = true;
+  let asrExecution = "local",
+    asrServerProfile = "",
+    asrServerModel = "",
+    asrExecutionDraft = "local",
+    asrServerProfileDraft = "",
+    asrServerModelDraft = "",
+    asrRemoteModels = [],
+    asrRemoteBusy = false,
+    asrRemoteError = "";
+  try {
+    if (localStorage.getItem("ww-asr-execution") === "server") asrExecution = "server";
+    asrServerProfile = localStorage.getItem("ww-asr-profile") || "";
+    asrServerModel = localStorage.getItem("ww-asr-model") || "";
+  } catch {}
   let wavePeaks = [],
     viewStart = 0,
     zoomLevel = 0,
@@ -183,11 +197,14 @@
     $("connectionStatus").innerHTML =
       C.icon("server") + `<span>${C.escape(S.model_status || "Lokal")}</span>`;
     const blocked = S.busy || S.recording;
-    $("transcribeButton").disabled = !S.project || blocked;
+    const windows = S.platform === "windows-thin" || S.platform === "windows-native";
+    const remoteAsr = windows && asrExecution === "server";
+    const remoteAsrUnavailable = remoteAsr && (!asrServerProfile || !asrServerModel || currentAsrDiarize() || asrRemoteBusy);
+    $("transcribeButton").disabled = !S.project || blocked || remoteAsrUnavailable;
     $("transcribeButton").innerHTML =
       C.icon("sparkles") +
       "<span>" +
-      (S.segments.length ? "Neu transkribieren" : "Transkribieren") +
+      (remoteAsr ? "Auf Server transkribieren" : S.segments.length ? "Neu transkribieren" : "Transkribieren") +
       "</span>";
     $("recordButton").disabled = S.busy;
     $("recordButton").classList.toggle("recording", S.recording);
@@ -597,7 +614,81 @@
     $("generateReportButton").disabled = reportSubmitting || !reportModels.length;
     $("secondaryModelGroup").hidden = !$("compareModels").checked;
   }
-  function openSettings() {
+  function isWindowsClient() {
+    return S.platform === "windows-thin" || S.platform === "windows-native";
+  }
+  function currentAsrDiarize() {
+    return $("settingsDialog").open ? $("asrDiarize").checked : !!S.settings.diarize;
+  }
+  function updateAsrTargetFields() {
+    const server = isWindowsClient() && asrExecutionDraft === "server";
+    const diarize = currentAsrDiarize();
+    $("asrRemoteControls").hidden = !server;
+    $("asrRemoteStatus").textContent = server && diarize
+      ? "Servertranskription unterstützt derzeit keine Sprechertrennung. Deaktiviere „Sprecher unterscheiden“, um fortzufahren."
+      : server && asrRemoteError
+        ? asrRemoteError
+      : server && asrRemoteBusy
+        ? "Serverprofil und Whisper-Modelle werden geprüft …"
+      : server && !asrServerProfile
+        ? "Bitte zuerst ein Serverprofil auswählen oder einrichten."
+        : server && !asrServerModel
+          ? "Wähle ein freigegebenes Whisper-Modell."
+          : server
+            ? "Audio wird erst nach deiner Bestätigung an den Server übertragen. Sprechertrennung bleibt lokal."
+            : "";
+    if (server) $("asrConfigureServer").hidden = !!asrServerProfile;
+    $("transcribeButton").title = server && diarize
+      ? "Sprechertrennung deaktivieren, um serverseitig zu transkribieren."
+      : server && (!asrServerProfile || !asrServerModel)
+        ? "Ein Serverprofil und ein freigegebenes Whisper-Modell sind erforderlich."
+        : "";
+    if (S.project) {
+      const state = S;
+      renderState(state);
+    }
+  }
+  async function loadRemoteAsrProfiles() {
+    const select = $("asrServerProfile");
+    const data = await api.remoteProfile("list");
+    select.replaceChildren();
+    if (!data.profiles.length) select.append(new Option("Kein Serverprofil eingerichtet", ""));
+    for (const profile of data.profiles) select.append(new Option(profile.name + " · " + profile.url, profile.id));
+    if (data.profiles.some(profile => profile.id === asrServerProfileDraft)) select.value = asrServerProfileDraft;
+    else select.value = data.profiles[0]?.id || "";
+    asrServerProfileDraft = select.value;
+  }
+  async function loadRemoteAsrModels() {
+    const id = $("asrServerProfile").value;
+    const modelSelect = $("asrServerModel");
+    asrServerProfileDraft = id;
+    asrRemoteModels = [];
+    asrRemoteError = "";
+    asrRemoteBusy = true;
+    modelSelect.replaceChildren(new Option("Servermodelle werden geprüft …", ""));
+    $("asrRemoteStatus").textContent = "Serverprofil und Whisper-Modelle werden geprüft …";
+    updateAsrTargetFields();
+    try {
+      if (!id) throw new Error("Bitte zuerst ein Serverprofil einrichten.");
+      const data = await api.remoteProfile("test", {id});
+      if (!data.asr || data.missingScopes.length) throw new Error("Servertranskription oder erforderliche Berechtigungen sind nicht verfügbar.");
+      asrRemoteModels = data.models.filter(model => model.type === "asr").map(model => model.id);
+      modelSelect.replaceChildren(...asrRemoteModels.map(model => new Option(model, model)));
+      if (asrRemoteModels.includes(asrServerModelDraft)) modelSelect.value = asrServerModelDraft;
+      else if (asrRemoteModels.includes(S.settings.asr_model)) modelSelect.value = S.settings.asr_model;
+      else modelSelect.value = asrRemoteModels[0] || "";
+      asrServerModelDraft = modelSelect.value;
+      if (!asrRemoteModels.length) throw new Error("Auf diesem Server ist kein Whisper-Modell freigegeben.");
+    } catch (error) {
+      asrRemoteModels = [];
+      modelSelect.replaceChildren(new Option("Kein Modell verfügbar", ""));
+      asrRemoteError = error.message || String(error);
+    } finally {
+      asrRemoteBusy = false;
+      updateAsrTargetFields();
+    }
+  }
+  async function openSettings() {
     if (S.busy || S.recording) {
       toast("Einstellungen sind während der Verarbeitung gesperrt.");
       return;
@@ -607,7 +698,22 @@
     $("asrDevice").value = S.settings.device;
     $("asrSpeakers").value = S.settings.speaker_count;
     $("asrDiarize").checked = S.settings.diarize;
+    asrExecutionDraft = asrExecution;
+    asrServerProfileDraft = asrServerProfile;
+    asrServerModelDraft = asrServerModel;
+    $("asrExecution").closest(".input-group").hidden = !isWindowsClient();
+    $("asr-target-spacer").hidden = !isWindowsClient();
+    $("asrExecution").value = isWindowsClient() ? asrExecution : "local";
     showDialog("settingsDialog");
+    if (isWindowsClient()) {
+      try {
+        await loadRemoteAsrProfiles();
+        if (asrExecutionDraft === "server") await loadRemoteAsrModels();
+      } catch (error) {
+        $("asrRemoteStatus").textContent = error.message || String(error);
+      }
+      updateAsrTargetFields();
+    }
   }
   async function fillMicrophones() {
     try { S.microphones = await window.NativeRecorder.listDevices(); } catch (e) { toast("Mikrofone konnten nicht gelesen werden: " + e.message, true); }
@@ -934,8 +1040,29 @@
       return;
     }
     if (which === "transcribe") {
-      if(S.platform==='windows-thin'){document.querySelector('[data-open-setup]')?.click();return;}
       if ((await flushEditor()) === false) return;
+      if (isWindowsClient() && asrExecution === "server") {
+        if (!asrServerProfile || !asrServerModel) {
+          toast("Bitte in den Transkriptionseinstellungen ein Serverprofil und Whisper-Modell auswählen.", true);
+          return;
+        }
+        if ($("asrDiarize").checked) {
+          toast("Servertranskription unterstützt derzeit keine Sprechertrennung. Deaktiviere diese Option in den Transkriptionseinstellungen.", true);
+          return;
+        }
+        try {
+          if (await api.remoteProfile("transcribe", {id: asrServerProfile, model: asrServerModel}))
+            toast("Servertranskription gestartet. Fortschritt und Ergebnis erscheinen hier.");
+        } catch (error) {
+          toast(error.message || String(error), true);
+        }
+        return;
+      }
+      if (S.platform === "windows-thin") {
+        await openSettings();
+        toast("Die schlanke Laufzeit transkribiert über den Server. Wähle dafür „WinWhisper-Server“ aus.");
+        return;
+      }
       return command("transcribe");
     }
     if (which === "cancel") return command("cancel");
@@ -1232,6 +1359,16 @@
   });
   $("settingsForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (isWindowsClient() && asrExecutionDraft === "server") {
+      if (!asrServerProfileDraft || !asrServerModelDraft || !asrRemoteModels.includes(asrServerModelDraft)) {
+        toast("Bitte ein geprüftes Serverprofil und freigegebenes Whisper-Modell auswählen.", true);
+        return;
+      }
+      if ($("asrDiarize").checked) {
+        toast("Servertranskription ist derzeit ohne Sprechertrennung verfügbar.", true);
+        return;
+      }
+    }
     const ok = await command("settings", {
       language: $("asrLanguage").value,
       asr_model: $("asrModel").value,
@@ -1239,7 +1376,43 @@
       speaker_count: $("asrSpeakers").value,
       diarize: $("asrDiarize").checked,
     });
-    if (ok) $("settingsDialog").close();
+    if (ok) {
+      if (isWindowsClient()) {
+        asrExecution = asrExecutionDraft;
+        asrServerProfile = asrServerProfileDraft;
+        asrServerModel = asrServerModelDraft;
+        try {
+          localStorage.setItem("ww-asr-execution", asrExecution);
+          localStorage.setItem("ww-asr-profile", asrServerProfile);
+          localStorage.setItem("ww-asr-model", asrServerModel);
+        } catch {}
+      }
+      $("settingsDialog").close();
+      updateAsrTargetFields();
+    }
+  });
+  $("asrExecution").addEventListener("change", async () => {
+    asrExecutionDraft = $("asrExecution").value;
+    if (asrExecutionDraft === "server" && asrServerProfileDraft && !asrRemoteBusy) await loadRemoteAsrModels();
+    updateAsrTargetFields();
+  });
+  $("asrServerProfile").addEventListener("change", async () => {
+    asrServerProfileDraft = $("asrServerProfile").value;
+    asrServerModelDraft = "";
+    if (asrExecutionDraft === "server") await loadRemoteAsrModels();
+    updateAsrTargetFields();
+  });
+  $("asrServerModel").addEventListener("change", () => {
+    asrServerModelDraft = $("asrServerModel").value;
+    asrRemoteError = "";
+    updateAsrTargetFields();
+  });
+  $("asrDiarize").addEventListener("change", updateAsrTargetFields);
+  $("asrConfigureServer").addEventListener("click", () => {
+    $("settingsDialog").close();
+    document.querySelector("[data-open-setup]")?.click();
+    const panel = document.querySelector(".remote-setup");
+    if (panel) panel.open = true;
   });
   $("recordForm").addEventListener("submit", async (event) => {
     event.preventDefault();
