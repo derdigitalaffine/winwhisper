@@ -1,3 +1,10 @@
+# WinWhisper Studio 1.1.0 – Live-Servertranskription
+
+- Mikrofonaufnahmen können während der Aufnahme live an den WinWhisper-Server übertragen und dort fortlaufend transkribiert werden.
+- Audio wird clientseitig in kurze Opus-Chunks mit 16 kHz und 24 kbit/s komprimiert übertragen; Servertext erscheint laufend als Vorschau und wird beim Stoppen ins lokale Projekt übernommen.
+- Serververarbeitung zeigt Sitzungsstatus und Fehler an; die vorhandene lokale Aufnahme bleibt als Rückfallebene erhalten.
+- Live-Sitzungen sind an den API-Nutzer gebunden, werden nach Inaktivität beendet und teilen die einzelne ASR-Inferenz mit anderen Serveraufträgen.
+
 # WinWhisper Studio 1.0.9 – Remote-ASR-Modellauswahl korrigiert
 
 - Behebt einen Fehler, bei dem der Windows-Dienst die freigegebenen Servermodelle über ein nicht vorhandenes Klassenattribut abfragte und dadurch Remote-ASR vor dem Upload abbrach.

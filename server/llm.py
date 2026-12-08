@@ -195,29 +195,35 @@ class Worker:
 
     def run(self):
         while not self.stop.is_set():
-            self.store.cleanup_audio()
-            item = self.store.claim()
-            if item is None:
-                self.stop.wait(0.5)
+            lock = self.asr.inference_lock if self.asr else None
+            if lock and not lock.acquire(timeout=0.5):
                 continue
-            job, payload = item
             try:
-                if payload["type"] == "asr":
-                    if not self.asr:
-                        raise JobError(503, "asr_unavailable")
-                    result = self.asr.generate(job, payload, self.store.audio_path(job),
-                        lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling")
-                elif payload["type"] == "report":
-                    from .report import generate_report_job
-                    result = generate_report_job(self.provider, payload,
-                        lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling",
-                        lambda value: self.store.progress(job, value))
+                self.store.cleanup_audio()
+                item = self.store.claim()
+                if item is None:
+                    self.stop.wait(0.5)
+                    continue
+                job, payload = item
+                try:
+                    if payload["type"] == "asr":
+                        if not self.asr:
+                            raise JobError(503, "asr_unavailable")
+                        result = self.asr.generate(job, payload, self.store.audio_path(job),
+                            lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling")
+                    elif payload["type"] == "report":
+                        from .report import generate_report_job
+                        result = generate_report_job(self.provider, payload,
+                            lambda: self.stop.is_set() or self.store.status(job)["state"] == "cancelling",
+                            lambda value: self.store.progress(job, value))
+                    else:
+                        result = self.provider.generate(payload)
+                except JobError as exc:
+                    self.store.finish(job, error=exc.code)
+                except Exception:
+                    self.store.finish(job, error="provider_failed")
                 else:
-                    result = self.provider.generate(payload)
-            except JobError as exc:
-                self.store.finish(job, error=exc.code)
-            except Exception:
-                # Never store or log exception strings: providers may echo content.
-                self.store.finish(job, error="provider_failed")
-            else:
-                self.store.finish(job, result=result)
+                    self.store.finish(job, result=result)
+            finally:
+                if lock:
+                    lock.release()

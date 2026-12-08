@@ -115,6 +115,30 @@ class RemoteJobs{
   cancel(id){return this.request(jobPath(id,'/cancel'),{method:'POST'});}
   remove(id){return this.request(jobPath(id),{method:'DELETE'});}
 }
+class RemoteLive{
+  constructor(fetcher,url,token){this.fetcher=fetcher;this.url=endpoint(url);this.token=tokenValue(token);}
+  async request(route,{method='GET',body,sequence}={}){
+    if(!/^\/v1\/live(?:\/[a-f0-9]{32}(?:\/(?:audio|stop))?)?(?:\?after=[0-9]{1,10})?$/.test(route) ||
+      !['GET','POST','DELETE'].includes(method)) throw Error('Ungültige Live-ASR-Anfrage.');
+    const raw=Buffer.isBuffer(body)||body instanceof Uint8Array;
+    const headers={Authorization:'Bearer '+this.token,Accept:'application/json',...(raw?{'Content-Type':'audio/ogg; codecs=opus'}:body===undefined?{}:{'Content-Type':'application/json'}),...(sequence===undefined?{}:{'X-WW-Sequence':String(sequence)})};
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+    try{
+      let response;
+      try{response=await this.fetcher(this.url+route,{method,headers,...(body===undefined?{}:{body:raw?Buffer.from(body):JSON.stringify(body)}),redirect:'error',cache:'no-store',credentials:'omit',signal:controller.signal});}
+      catch{throw Error('Live-Verbindung zum Server unterbrochen.');}
+      if(response.status===401)throw Error('Servertoken ungültig oder abgelaufen.');
+      if(response.status===403)throw Error('Servertoken hat keine Live-ASR-Berechtigung.');
+      if(!response.ok)throw Error(response.status===409?'Server-ASR ist belegt oder die Live-Aufnahme wurde geschlossen.':'Live-ASR-Anfrage fehlgeschlagen (HTTP '+response.status+').');
+      try{return await response.json();}catch{throw Error('Ungültige Antwort vom Live-ASR-Server.');}
+    }finally{clearTimeout(timer);controller.abort();}
+  }
+  start(model,language){return this.request('/v1/live',{method:'POST',body:{model,language}});}
+  append(id,sequence,pcm){return this.request('/v1/live/'+id+'/audio',{method:'POST',sequence,body:pcm});}
+  poll(id,after){return this.request('/v1/live/'+id+'?after='+after);}
+  stop(id){return this.request('/v1/live/'+id+'/stop',{method:'POST'});}
+  delete(id){return this.request('/v1/live/'+id,{method:'DELETE'});}
+}
 async function smokeLLM(fetcher,url,token,model,{pause=ms=>new Promise(r=>setTimeout(r,ms)),clock=Date.now,timeout=240000}={}){
   const discovered=await discover(fetcher,url,token);
   if(discovered.missingScopes.length)throw Error('Für den Auftragstest sind alle fünf Berechtigungen erforderlich.');
@@ -192,4 +216,4 @@ class RemoteProfiles{
   async test(data={}){const {url,token}=this.credentials(data);return discover(this.fetcher,url,token);}
   async smoke(data={}){const {url,token}=this.credentials(data);return smokeLLM(this.fetcher,url,token,data.model);}
 }
-module.exports={RemoteProfiles,RemoteJobs,endpoint,discover,secureAvailable,smokeLLM};
+module.exports={RemoteProfiles,RemoteJobs,RemoteLive,endpoint,discover,secureAvailable,smokeLLM};

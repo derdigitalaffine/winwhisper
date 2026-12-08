@@ -61,7 +61,7 @@ class Store:
             keep = {row["id"] + ".wav" for row in db.execute(
                 "SELECT id FROM jobs WHERE kind='asr' AND state IN ('queued','running','cancelling')")}
             for path in self.audio_dir.iterdir():
-                if startup and path.name.startswith("asr-") and path.is_dir() and not path.is_symlink():
+                if startup and path.name.startswith(("asr-", "live-")) and path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
                 elif (path.name.endswith(".wav") and path.name not in keep) or (startup and path.name.endswith(".upload")):
                     path.unlink(missing_ok=True)

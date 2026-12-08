@@ -51,6 +51,30 @@ class RemoteASR:
             raise ValueError("Ungültiges Server-Zugriffstoken.")
         self.token = token
 
+    @staticmethod
+    def encode_live_chunk(pcm):
+        """Compress one canonical PCM16 chunk to independently decodable Opus."""
+        if not isinstance(pcm, (bytes, bytearray)) or not 3200 <= len(pcm) <= 128000 or len(pcm) % 2:
+            raise ValueError("Ungültiger Live-Audioabschnitt.")
+        try:
+            try:
+                import imageio_ffmpeg
+                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            except ImportError:
+                ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise RuntimeError()
+            result = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                                     "-f", "s16le", "-ar", "16000", "-ac", "1", "-i", "pipe:0",
+                                     "-c:a", "libopus", "-application", "voip", "-b:a", "24k",
+                                     "-vbr", "on", "-f", "ogg", "pipe:1"], input=bytes(pcm),
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True)
+            if not 100 <= len(result.stdout) <= 256 * 1024:
+                raise RuntimeError()
+            return result.stdout
+        except Exception:
+            raise RuntimeError("Live-Audio konnte lokal nicht mit Opus komprimiert werden.") from None
+
     def connection(self, timeout=15):
         if self.scheme == "https":
             return http.client.HTTPSConnection(self.host, self.port, timeout=timeout,

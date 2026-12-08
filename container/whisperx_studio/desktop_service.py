@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import base64
 import datetime as dt
 import json
 import os
@@ -875,6 +876,7 @@ class DesktopService:
             "undo",
             "save_as",
             "import_transcript",
+            "remote_live_commit",
         }
         if action not in transactional:
             return self._command(action, data)
@@ -888,6 +890,16 @@ class DesktopService:
                 raise
 
     def _command(self, action, data):
+        if action == "remote_live_encode":
+            encoded = data.get("pcm")
+            if not isinstance(encoded, str) or len(encoded) > 180000:
+                raise ValueError("Ungültiger Live-Audioabschnitt.")
+            try:
+                pcm = base64.b64decode(encoded, validate=True)
+            except (ValueError, base64.binascii.Error):
+                raise ValueError("Ungültiger Live-Audioabschnitt.") from None
+            from .remote_asr import RemoteASR
+            return {"opus": base64.b64encode(RemoteASR.encode_live_chunk(pcm)).decode("ascii")}
         if action == "init":
             self.push()
             self.refresh_connections()
@@ -897,6 +909,23 @@ class DesktopService:
             return True
         if action == "logs":
             return self.logs
+        if action == "remote_live_commit":
+            if self.busy or self.recording:
+                raise ValueError("Live-Transkript kann erst nach dem Ende der Aufnahme übernommen werden.")
+            self.require_project()
+            values = data.get("segments")
+            if not isinstance(values, list) or len(values) > 50000:
+                raise ValueError("Ungültiges Live-Transkript.")
+            segments = transcript_segments({"segments": values})
+            if any(item["end"] > self.doc.duration + 0.1 for item in segments):
+                raise ValueError("Serverzeitmarken passen nicht zur Aufnahme.")
+            candidate = copy.deepcopy(self.project)
+            candidate["segments"] = segments
+            candidate.pop("preliminary", None)
+            self.commit_project(candidate)
+            self.status = f"Live-Servertranskript fertig · {len(segments)} Abschnitte."
+            self.push()
+            return True
         if action == "cancel":
             self.cancel_event.set()
             self.stop_process(self.proc)

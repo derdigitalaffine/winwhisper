@@ -8,3 +8,5 @@
 !Dockerfile.asr
 !auth.py
 !report.py
+
+!live_asr.py

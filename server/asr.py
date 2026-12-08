@@ -169,6 +169,7 @@ class WhisperX:
         self.profile = profile
         self.llm = llm
         self.cli = cli
+        self.inference_lock = threading.Lock()
 
     def models(self):
         if not self.cli.is_file():

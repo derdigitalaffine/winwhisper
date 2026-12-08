@@ -644,7 +644,7 @@
         : server && !asrServerModel
           ? "Wähle ein freigegebenes Whisper-Modell."
           : server
-            ? "Audio wird erst nach deiner Bestätigung an den Server übertragen. Sprechertrennung bleibt lokal."
+            ? "Nach ausdrücklicher Bestätigung läuft die Audioübertragung während der Aufnahme. Vorläufiger Live-Text kommt vom Server; Sprechertrennung bleibt lokal."
             : "";
     if (server) $("asrConfigureServer").hidden = !!asrServerProfile;
     $("transcribeButton").title = server && diarize
@@ -752,7 +752,7 @@
     const serverMode=isWindowsClient()&&asrExecution==="server";
     $("recordServerNote").hidden=!serverMode;
     $("recordServerNote").textContent=serverMode
-      ? "Servertranskription: Die Aufnahme bleibt lokal. Nach dem Beenden wird sie an „"+(asrServerModel||"Servermodell")+"“ übertragen und dort verarbeitet. Eine Live-Textvorschau ist nicht verfügbar."
+      ? "Live-Servertranskription: Audio wird während der Aufnahme in kurzen Abschnitten an „"+(asrServerModel||"Servermodell")+"“ übertragen. Vorläufiger Text erscheint fortlaufend; das Original bleibt lokal."
       : "";
     $("liveEnabled").checked = serverMode ? false : S.settings.live;
     $("liveFinalize").checked = serverMode ? false : S.settings.finalize_live;

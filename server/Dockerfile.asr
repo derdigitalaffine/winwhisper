@@ -14,8 +14,9 @@ RUN python3 -m venv /opt/venv && \
     -c constraints-linux-py312.txt -r requirements.txt && pip check
 COPY --from=engine whisperx_cli.py ./
 COPY --from=engine whisperx_studio ./whisperx_studio
+COPY --from=engine whisperx_live.py ./
 WORKDIR /app
-COPY __init__.py app.py jobs.py llm.py asr.py auth.py report.py /app/server/
+COPY __init__.py app.py jobs.py llm.py asr.py auth.py report.py live_asr.py /app/server/
 USER 65532:65532
 EXPOSE 8765
 CMD ["python", "-m", "server.app"]

@@ -1,6 +1,7 @@
 """Loopback development gateway with a bounded persistent LLM queue."""
 import fcntl
 import hashlib
+import io
 import hmac
 import json
 import os
@@ -15,6 +16,7 @@ from .llm import Ollama, OpenWebUI, Worker, validate
 from .asr import WhisperX, receive_audio, decode_opus, MODELS, LANGUAGES
 from .auth import Auth
 from .report import validate_report, report_model, MAX_BODY as MAX_REPORT_BODY
+from .live_asr import LiveSessions, SESSION_ID as LIVE_SESSION_ID
 
 MAX_BODY = 192 * 1024
 JOB_ROUTE = re.compile(r"/v1/jobs/([a-f0-9]{32})(?:/(result|cancel))?")
@@ -36,6 +38,7 @@ class Gateway(ThreadingHTTPServer):
         self.store = store
         self.provider = provider
         self.asr = asr
+        self.live = LiveSessions(store, asr) if store is not None and asr is not None else None
         self.worker = Worker(store, provider, asr) if store is not None and provider is not None else None
         self.slots = threading.BoundedSemaphore(16)
         super().__init__(address, Handler)
@@ -67,6 +70,8 @@ class Gateway(ThreadingHTTPServer):
         pass  # Avoid payload fragments in request exception logs.
 
     def server_close(self):
+        if self.live:
+            self.live.close()
         if self.worker:
             self.worker.stop.set()
             self.worker.thread.join(timeout=2)
@@ -173,9 +178,66 @@ class Handler(BaseHTTPRequestHandler):
                                                 [{"id": m, "type": "asr"} for m in asr],
                                                 "inference_ready": ready})
                     return self.reply(200, {"api_version": "1.0", "stage": "asr_preview" if self.server.asr else "llm_preview" if self.server.worker else "foundation",
-                        "inference_ready": ready, "job_types": (["llm"] if models else []) + (["report"] if any(report_model(m) for m in models) else []) + (["asr"] if asr else []),
+                        "inference_ready": ready, "job_types": (["llm"] if models else []) + (["report"] if any(report_model(m) for m in models) else []) + (["asr"] if asr else []) + (["live"] if self.server.live and self.server.live.available() else []),
                         "configured_profile": os.environ.get("WW_PROFILE", "cpu"),
-                        "features": {"asr": bool(asr), "llm": bool(models), "reports": any(report_model(m) for m in models), "diarization": False, "live": False}})
+                        "features": {"asr": bool(asr), "llm": bool(models), "reports": any(report_model(m) for m in models), "diarization": False, "live": bool(self.server.live and self.server.live.available())}})
+            if self.command == "POST" and path == "/v1/live":
+                self.require(principal, "jobs:submit")
+                if not self.server.live or not self.server.live.available():
+                    raise JobError(501, "live_asr_unavailable")
+                data = self.body()
+                if not isinstance(data, dict):
+                    raise JobError(400, "invalid_live_options")
+                return self.reply(201, self.server.live.start(principal.owner, data.get("model"), data.get("language", "auto")))
+            live_match = re.fullmatch(r"/v1/live/([a-f0-9]{32})(?:/(audio|stop))?", path)
+            if live_match and self.server.live:
+                ident, action = live_match.groups()
+                if self.command == "GET" and action is None:
+                    self.require(principal, "jobs:read")
+                    query = urlsplit(self.path).query
+                    params = dict(item.split("=", 1) if "=" in item else (item, "") for item in query.split("&") if item)
+                    if set(params) - {"after"}:
+                        raise JobError(400, "invalid_live_cursor")
+                    after = params.get("after", "0")
+                    if not re.fullmatch(r"[0-9]{1,10}", after):
+                        raise JobError(400, "invalid_live_cursor")
+                    return self.reply(200, self.server.live.poll(ident, principal.owner, int(after)))
+                if self.command == "POST" and action == "audio":
+                    self.require(principal, "jobs:submit")
+                    lengths = self.headers.get_all("Content-Length", [])
+                    sequence = self.headers.get_all("X-WW-Sequence", [])
+                    if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,8}", lengths[0]) or len(sequence) != 1 or not re.fullmatch(r"[0-9]{1,10}", sequence[0]):
+                        raise JobError(400, "invalid_live_audio")
+                    if self.headers.get_content_type() != "audio/ogg" or self.headers.get_param("codecs") != "opus":
+                        raise JobError(415, "live_opus_required")
+                    length = int(lengths[0])
+                    if not 0 < length <= 256 * 1024:
+                        raise JobError(413 if length > 256 * 1024 else 400, "invalid_live_audio")
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        raise JobError(400, "incomplete_live_audio")
+                    current = self.principal()
+                    if current is None or current.owner != principal.owner:
+                        raise JobError(401, "unauthorized")
+                    self.require(current, "jobs:submit")
+                    digest = hashlib.sha256(raw).hexdigest()
+                    upload = receive_audio(io.BytesIO(raw), length, digest, self.server.store, media_type="audio/ogg")
+                    decoded = None
+                    try:
+                        decoded = decode_opus(upload, self.server.store)
+                        pcm = decoded.read_bytes()[44:]
+                        return self.reply(200, self.server.live.append(ident, principal.owner, int(sequence[0]), pcm))
+                    finally:
+                        upload.unlink(missing_ok=True)
+                        if decoded is not None:
+                            import shutil
+                            shutil.rmtree(decoded.parent, ignore_errors=True)
+                if self.command == "POST" and action == "stop":
+                    self.require(principal, "jobs:submit")
+                    return self.reply(200, self.server.live.stop(ident, principal.owner))
+                if self.command == "DELETE" and action is None:
+                    self.require(principal, "jobs:delete")
+                    return self.reply(200, self.server.live.delete(ident, principal.owner))
             if self.command == "POST" and path in ("/v1/jobs", "/v1/jobs/report"):
                 self.require(principal, "jobs:submit")
                 if self.server.store is None:
@@ -261,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503, {"code": "job_store_unavailable"})
         except TimeoutError:
             return self.reply(408, {"code": "upload_timeout"})
+        except ValueError:
+            return self.reply(400, {"code": "invalid_request"})
         except OSError:
             return self.reply(503, {"code": "storage_unavailable"})
 
