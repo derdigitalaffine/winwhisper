@@ -1,3 +1,8 @@
+# WinWhisper Studio 1.2.1 – Oberfläche angeglichen
+
+- Übernimmt die Gestaltung der installierten WhisperX-Studio-Version für Farben, Bereiche, Dialoge und Bedienelemente.
+- Windows-Einrichtung, Serverprofile und Hardwaredetails behalten ihre Funktionen und verwenden passende Oberflächenfarben.
+
 # WinWhisper Studio 1.2.0 – Server-Sprechertrennung
 
 - Servertranskription kann die Sprechertrennung des Servers nutzen; verfügbare Funktion wird beim Servertest erkannt.

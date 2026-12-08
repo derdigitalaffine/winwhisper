@@ -5,24 +5,19 @@
     local("Noto Sans");
 }
 :root {
-  --bg: #0d1320;
-  --bg-soft: #131d2d;
-  --paper: #121d2d;
-  --ink: #edf2ff;
-  --muted: #8d9bb3;
-  --line: #26354c;
-  --teal: #7ad8ce;
-  --mint: #a6e9d4;
-  --mint-soft: #132a2d;
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.14);
-  --sidebar: #0b101b;
-  --panel: #111d2f;
-  --panel-alt: #18263d;
-  --danger: #ff7c8a;
+  --bg: #f3f6f9;
+  --paper: #fff;
+  --ink: #19384c;
+  --muted: #6d8191;
+  --line: #e3ebf1;
+  --teal: #1b4a66;
+  --mint: #8ab637;
+  --mint-soft: #f1f7e8;
+  --sidebar: #193c56;
+  --danger: #c4525d;
   --radius: 16px;
   font-synthesis: none;
-  color-scheme: dark;
+  color-scheme: light;
 }
 * {
   box-sizing: border-box;
@@ -37,7 +32,6 @@ body {
   font-family: Studio, "Noto Sans", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
   font-size: 13px;
-  background: radial-gradient(circle at top left, #18243c 0%, var(--bg) 38%, #070d16 100%);
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -63,7 +57,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  box-shadow: 0 0 0 3px #82d6bf65;
+  box-shadow: 0 0 0 3px #8ab63760;
 }
 button {
   border: 0;
@@ -130,24 +124,24 @@ button[hidden],
   font-size: 21px;
   font-weight: 750;
   letter-spacing: -0.7px;
-  color: #f4f6ff;
+  color: #fff;
   -webkit-app-region: drag;
 }
 .brand > div > span {
   display: block;
   font-size: 9px;
   letter-spacing: 3.1px;
-  font-weight: 600;
-  color: #8d9bb3;
+  font-weight: 500;
+  color: #9aaab9;
   margin-top: 3px;
 }
 .brand-mark {
   width: 42px;
   height: 42px;
   border-radius: 13px;
-  background: linear-gradient(135deg, rgba(167, 139, 250, 0.25), rgba(122, 216, 206, 0.18));
-  color: var(--teal);
-  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.28), 0 8px 18px rgba(19, 32, 43, 0.45);
+  background: #8ab63719;
+  color: var(--mint);
+  box-shadow: inset 0 0 0 1px #8ab63725;
 }
 .brand-mark svg {
   width: 27px;
@@ -169,7 +163,7 @@ button[hidden],
 }
 .nav-item {
   background: none;
-  color: #b6c6d9;
+  color: #a7b5c6;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -178,19 +172,17 @@ button[hidden],
   border-radius: 9px;
   font-size: 12px;
   font-weight: 500;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #f5f9ff;
+  background: #ffffff08;
+  color: #fff;
 }
 .nav-item.active {
-  background: linear-gradient(135deg, rgba(167, 139, 250, 0.18), rgba(122, 216, 206, 0.12));
-  color: #ebf3ff;
-  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.18);
+  background: #294f62;
+  color: #c7e58d;
 }
 .nav-item.active svg {
-  color: #d5c9ff;
+  color: #badb7b;
 }
 .nav-dot {
   margin-left: auto;
@@ -274,12 +266,11 @@ button[hidden],
   min-height: 25px;
 }
 .transcription-card {
-  background: linear-gradient(180deg, rgba(18, 29, 45, 0.96), rgba(12, 19, 32, 0.98));
-  border: 1px solid rgba(167, 139, 250, 0.14);
+  background: #ffffff06;
+  border: 1px solid #ffffff0b;
   border-radius: 12px;
   padding: 15px 13px 13px;
   margin-bottom: 19px;
-  box-shadow: 0 12px 26px rgba(7, 11, 17, 0.2);
 }
 .transcription-heading {
   display: flex;
@@ -328,7 +319,7 @@ button[hidden],
   font-size: 8.5px;
 }
 .privacy-symbol {
-  color: #87cdb5;
+  color: #badb7b;
 }
 .sidebar-footer > .icon-btn {
   margin-left: auto;
@@ -404,7 +395,6 @@ button[hidden],
   gap: 20px;
   padding: 24px 32px 22px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, rgba(19, 27, 38, 0.48), rgba(13, 19, 32, 0));
 }
 .eyebrow {
   color: #929fac;
@@ -495,29 +485,28 @@ button[hidden],
   border-color: #cdd8de;
 }
 .btn-ink {
-  background: linear-gradient(135deg, #1d2a3d, #2c4571);
-  color: #f4f7ff;
-  border-color: rgba(167, 139, 250, 0.18);
-  box-shadow: 0 10px 18px rgba(18, 28, 40, 0.26);
+  background: #193c56;
+  color: #fff;
+  border-color: #193c56;
+  box-shadow: 0 2px 4px #1c2a3910;
 }
 .btn-ink:hover {
-  background: linear-gradient(135deg, #243a55, #355998);
+  background: #285770;
 }
 .btn-mint {
-  color: #0d1f1d;
-  background: linear-gradient(135deg, #a6e9d4, #7ad8ce);
-  box-shadow: 0 10px 18px rgba(122, 216, 206, 0.2);
+  color: #193c56;
+  background: #a8cc65;
 }
 .btn-mint:hover {
-  background: linear-gradient(135deg, #baf2e4, #90e4d9);
+  background: #b9d987;
 }
 .btn-teal {
-  background: linear-gradient(135deg, #4d3d7c, #2d7f9b);
+  background: #1b4a66;
   color: white;
-  box-shadow: 0 12px 24px rgba(77, 61, 124, 0.22);
+  box-shadow: 0 3px 5px #14756612;
 }
 .btn-teal:hover {
-  background: linear-gradient(135deg, #5a4ca0, #2d8ea7);
+  background: #12374e;
 }
 .full {
   width: 100%;
@@ -579,8 +568,8 @@ button[hidden],
   background: #fff;
 }
 .icon-btn.accent-icon {
-  background: #edf9f4;
-  color: #218776;
+  background: #edf5df;
+  color: #3e6b23;
 }
 .more-btn {
   width: 25px;
@@ -617,11 +606,11 @@ button[hidden],
   height: 16px;
 }
 .workspace-tab.active {
-  color: #206f66;
-  border-color: #368f7b;
+  color: #1b4a66;
+  border-color: #8ab637;
 }
 .workspace-tab:hover {
-  color: #236d65;
+  color: #1b4a66;
 }
 .tab-count {
   font-size: 9px;
@@ -631,8 +620,8 @@ button[hidden],
   color: #81939c;
 }
 .workspace-tab.active .tab-count {
-  background: #e3f2eb;
-  color: #3d8f7b;
+  background: #edf5e1;
+  color: #456e28;
 }
 .duration-pill {
   display: flex;
@@ -670,8 +659,8 @@ button[hidden],
   height: 33px;
   width: 33px;
   border-radius: 9px;
-  background: #eff7f4;
-  color: #6c9d8f;
+  background: #f0f5f8;
+  color: #6a8c9e;
 }
 .audio-file .file-symbol svg {
   height: 18px;
@@ -697,12 +686,12 @@ button[hidden],
   display: flex;
   align-items: center;
   gap: 5px;
-  background: #f5f8f7;
-  border: 1px solid #ecf1ee;
+  background: #f2f6f9;
+  border: 1px solid #e1ebf2;
   padding: 4px 7px;
   border-radius: 5px;
   font-size: 8px;
-  color: #96aaa0;
+  color: #8295a3;
   white-space: nowrap;
 }
 .quiet-badge svg {
@@ -754,7 +743,7 @@ button[hidden],
   border-radius: 4px;
   padding: 4px 6px;
   font-size: 9px;
-  background: #263e3b;
+  background: #274d63;
   color: white;
   pointer-events: none;
   transform: translateX(-50%);
@@ -780,8 +769,8 @@ button[hidden],
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #e6f6ef;
-  color: #28836e;
+  background: #edf5df;
+  color: #456e28;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -793,7 +782,7 @@ button[hidden],
   stroke-width: 1.5;
 }
 .play-btn:hover {
-  background: #d2eee2;
+  background: #dcebbf;
 }
 .play-controls > .icon-btn {
   width: 23px;
@@ -1781,6 +1770,15 @@ button[hidden],
   min-height: 37px;
   padding: 10px 16px;
 }
+.remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 16px;
+}
+.remote-actions .btn { flex: 1; }
+#remoteSecureStatus,
+#remoteStatus { margin: 12px 0; }
 .dialog-footer .btn svg {
   height: 14px;
   width: 14px;
@@ -1973,7 +1971,7 @@ button[hidden],
   transform: translateX(12px);
 }
 .switch-label input:focus-visible + .switch {
-  box-shadow: 0 0 0 3px #82d6bf65;
+  box-shadow: 0 0 0 3px #8ab63760;
 }
 .switch-label small {
   display: block;
@@ -2377,6 +2375,45 @@ button[hidden],
     padding: 18px;
   }
 }
+
+/* Keep Windows setup, server profiles and GPU details aligned with Studio. */
+.runtime-dialog{width:min(850px,calc(100vw - 60px));max-height:90vh}
+.setup-body{max-height:72vh;overflow:auto;padding:24px 30px}
+.setup-body p{font-size:13px;line-height:1.65;color:var(--muted)}
+.setup-body h3{margin:26px 0 10px;font-size:16px}
+.setup-status{display:grid;gap:8px;padding:16px;background:#edf6f2;border:1px solid var(--line);border-radius:12px;font-size:13px}
+.setup-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.setup-body select{padding:10px;border:1px solid var(--line);border-radius:8px;margin-left:10px;background:var(--paper);color:var(--ink)}
+.setup-workspace{word-break:break-all}
+.setup-body .activity-log{max-height:180px}
+.setup-body details{margin-top:20px}
+.gpu-diagnostics{margin:22px 0 16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.gpu-diagnostics>summary{font-size:14px;font-weight:700;cursor:pointer;list-style-position:inside}
+.gpu-diagnostics[open]>summary{margin-bottom:12px}
+.gpu-diag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:14px 0}
+.gpu-diag-grid section{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:rgba(220,232,230,.18)}
+.gpu-diag-grid strong{display:block;font-size:13px}
+.gpu-diag-grid p{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}
+.gpu-diag-advice{margin-top:10px;font-size:13px}
+.gpu-diagnostics .setup-actions{align-items:center}
+.gpu-diagnostics #gpuUpdated{font-size:12px}
+.setup-quick{padding:20px;border:1px solid #c8ded5;border-radius:14px;background:#f4faf7}
+.setup-quick h3{margin:6px 0 8px;font-size:19px;color:#213b33}
+.setup-quick .eyebrow{margin:0;color:#286b58;font-weight:700}
+.setup-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;padding:0;margin:16px 0}
+.setup-steps li{background:white;border:1px solid #dce7e1;border-radius:8px;padding:10px;font-size:13px;font-weight:600;color:#294a40}
+.setup-quick .input-group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.setup-quick select{max-width:100%;margin-left:0}
+.setup-quick [hidden]{display:none!important}
+#setupQuickStatus{font-weight:600;color:#294a40;min-height:1.6em}
+#setupAdvanced>summary{cursor:pointer;font-weight:600;padding:12px 0}
+.remote-setup{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px;background:var(--paper)}
+.remote-setup summary{font-weight:650;cursor:pointer}
+.remote-setup .input-group{margin:10px 0}
+.remote-setup input,.remote-setup select{width:100%;min-width:0}
+.remote-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
+.asr-remote-controls{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.asr-target-spacer{min-width:0}
 @media (max-height: 820px) {
   .brand {
     padding-bottom: 24px;
@@ -2703,35 +2740,19 @@ button[hidden],
   }
 }
 
-.runtime-dialog{width:min(850px,calc(100vw - 60px));max-height:90vh}.setup-body{max-height:72vh;overflow:auto;padding:24px 30px}.setup-body p{font-size:13px;line-height:1.65;color:var(--muted,#687380)}.setup-body h3{margin:26px 0 10px;font-size:16px}.setup-status{display:grid;gap:8px;padding:16px;background:#edf6f2;border-radius:12px;font-size:13px}.setup-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.setup-body select{padding:10px;border:1px solid #dce4e1;border-radius:8px;margin-left:10px}.setup-workspace{word-break:break-all}.setup-body .activity-log{max-height:180px}.setup-body details{margin-top:20px}
+/* Otterbach-Otterberg: blue river, green hills, pale sky. */
+.brand-mark { display: block; width: 44px; height: 44px; border-radius: 11px; background: none; box-shadow: none; }
+.nav-item.active { background: #2a5266; color: #e4f0d0; box-shadow: inset 3px 0 #8ab637; }
+.nav-dot { background: #8ab637; }
+.btn-mint { background: #a8cc65; color: #193c56; }
+.btn-mint:hover { background: #b9d987; }
+.transcript-row.active { border-color: #b2c7d5; background: #eef4f8; box-shadow: inset 3px 0 #1b4a66; }
+.transcript-row.active p { color: #193c56; }
+::selection { background: #dcebbf; color: #193c56; }
+#groupTranscriptButton { font-size: 11px; white-space: nowrap; padding: 5px 8px; color: #1b4a66; }
 
-
-/* Read-only GPU diagnostics in the existing setup dialog. */
-.gpu-diagnostics{margin:22px 0 16px;padding:14px 16px;border:1px solid #d4e2df;border-radius:12px;background:var(--surface,#fff)}
-.gpu-diagnostics>summary{font-size:14px;font-weight:700;cursor:pointer;list-style-position:inside}
-.gpu-diagnostics[open]>summary{margin-bottom:12px}
-.gpu-diag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:14px 0}
-.gpu-diag-grid section{min-width:0;padding:12px;border:1px solid #e1e9e6;border-radius:10px;background:rgba(220,232,230,.18)}
-.gpu-diag-grid strong{display:block;font-size:13px}
-.gpu-diag-grid p{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}
-.gpu-diag-advice{margin-top:10px;font-size:13px}
-.gpu-diagnostics .setup-actions{align-items:center}
-.gpu-diagnostics #gpuUpdated{font-size:12px}
-
-/* Guided first-run setup: advanced options remain available without crowding the default flow. */
-.setup-quick{padding:20px;border:1px solid #c8ded5;border-radius:14px;background:#f4faf7}
-.setup-quick h3{margin:6px 0 8px;font-size:19px;color:#213b33}
-.setup-quick .eyebrow{margin:0;color:#286b58;font-weight:700}
-.setup-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;padding:0;margin:16px 0}
-.setup-steps li{background:white;border:1px solid #dce7e1;border-radius:8px;padding:10px;font-size:13px;font-weight:600;color:#294a40}
-.setup-quick .input-group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.setup-quick select{max-width:100%;margin-left:0}
-.setup-quick [hidden]{display:none!important}
-#setupQuickStatus{font-weight:600;color:#294a40;min-height:1.6em}
-#setupAdvanced>summary{cursor:pointer;font-weight:600;padding:12px 0}
-
-.remote-setup{border:1px solid var(--border,#d4ddd9);border-radius:10px;padding:14px;margin-bottom:16px;}
-.remote-setup summary{font-weight:650;cursor:pointer;}
-.remote-setup .input-group{margin:10px 0;}
-.remote-setup input,.remote-setup select{width:100%;min-width:0;}
-.remote-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55;}
+.dialog-header h2, .inspector-title, .empty-state h3 { color: #193c56; }
+.dialog-header p, .dialog .form-note, .dialog .input-group > span { color: #617b8f; }
+.dialog input:not([type="checkbox"]), .dialog select, .dialog textarea { background: #fbfdff; border-color: #d6e2ea; color: #24475e; }
+.dialog::backdrop { background: #193c5666; }
+input[type="range"] { accent-color: #8ab637; }
