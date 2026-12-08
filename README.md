@@ -33,7 +33,7 @@ sollten vor der Verwendung geprüft werden.
    und lade das neueste signaturunabhängige Windows-x64-Setup und die zugehörige
    SHA-256-Prüfsumme herunter. Die Releases werden nur nach erfolgreichem Windows-Build
    automatisiert aus `main` veröffentlicht.
-2. Starte `WinWhisper-Studio-1.0.3-Setup-x64.exe` (oder die entsprechend neuere Version).
+2. Starte `WinWhisper-Studio-1.0.5-Setup-x64.exe` (oder die entsprechend neuere Version).
 3. Beim ersten Start öffnet sich der Einrichtungsassistent. **Windows nativ** ist der
    empfohlene Standard und benötigt weder WSL noch Docker Desktop. WinWhisper richtet eine
    eigene Python-3.12-Umgebung im Benutzer-Arbeitsordner ein. Fehlt Python 3.12 x64, versucht
@@ -215,3 +215,7 @@ Experimentelle Remote-Transkription: lokale native Projektlaufzeit starten, Aufn
 Das ASR-Resultat wird erst nach erfolgreicher lokaler Projektübernahme serverseitig gelöscht. Bei einem Speicherfehler bleibt es bis zum Server-TTL erhalten; ein automatisches Wiederanfügen nach App-Neustart ist noch nicht implementiert.
 
 Serverauswertungen: im bestehenden Auswertungsdialog unter Ausführungsort ein gespeichertes Serverprofil auswählen, Protokollart, Modell(e) und Optionen wählen. Nach ausdrücklicher Bestätigung werden nur Transkript/Sitzungsangaben übermittelt. Alle sieben Reportarten verwenden die bestehende Prompt- und Belegpipeline; Ergebnisse werden vor der Serverlöschung lokal gespeichert. Vergleich zweier Modelle läuft seriell, fertige Teilergebnisse bleiben bei Abbruch erhalten. Lokale Verarbeitung weiterhin im nativen Modus. Schlanke Windows-Laufzeit unterstützt jetzt auch Remote-Berichte; kein automatischer Fallback.
+
+### Update und Neuinstallation unter Windows
+
+Offizielle Altversionen mit unveränderter WinWhisper-Installationskennung werden erkannt. Das Setup zeigt die bisherige Version und den Installationsordner an; nach Bestätigung übernimmt die NSIS-Upgrade-Routine die Deinstallation der alten Programmdateien, auch bei einer Änderung des Programmordners. Aufnahmen, Projekte, Einstellungen, Modelle und die lokale Laufzeit im Benutzerordner bleiben erhalten. Vorher laufende Aufnahmen beenden. Ein fehlender Alt-Uninstaller oder zwei parallele Benutzer-/Computerregistrierungen erfordern zunächst eine Reparatur bzw. manuelle Entfernung der nicht benötigten Installation. Downgrades werden blockiert. Unregistrierte portable Kopien und Installationen anderer Benutzer werden bewusst nicht automatisch gelöscht. Automatisierte Windows-CI testet die veröffentlichte Version 1.0.4 gegen das neue Setup mit Prüfsumme, Pfadwechsel und unveränderten Benutzerdaten.
