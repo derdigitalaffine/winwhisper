@@ -9,12 +9,13 @@ services:
     environment:
       WW_PROFILE: "${WW_PROFILE:-cpu}"
       WW_LLM_MODELS: "${WW_LLM_MODELS:-gemma4:e2b,qwen3:14b-q4_K_M}"
+      WW_OPENWEBUI_API_KEY_FILE: "${WW_OPENWEBUI_API_KEY_FILE:-}"
     volumes:
       - ./.state/jobs:/var/lib/winwhisper
       - ./.state/auth:/run/auth:ro
     ports:
       - "127.0.0.1:${WW_PORT:-8765}:8765"
-    secrets: [discovery_hash]
+    secrets: [discovery_hash, openwebui_api_key]
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
@@ -79,6 +80,8 @@ services:
 secrets:
   discovery_hash:
     file: .state/discovery.sha256
+  openwebui_api_key:
+    file: .state/openwebui.api_key
 volumes:
   ollama-models:
 networks:

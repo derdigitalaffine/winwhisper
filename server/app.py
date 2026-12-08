@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .jobs import JobError, Store
-from .llm import Ollama, Worker, validate
+from .llm import Ollama, OpenWebUI, Worker, validate
 from .asr import WhisperX, receive_audio, decode_opus, MODELS, LANGUAGES
 from .auth import Auth
 from .report import validate_report, report_model, MAX_BODY as MAX_REPORT_BODY
@@ -274,7 +274,8 @@ if __name__ == "__main__":
     with (data / "instance.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         allowed = [m.strip() for m in os.environ.get("WW_LLM_MODELS", "gemma4:e2b,qwen3:14b-q4_K_M").split(",") if m.strip()]
-        llm = Ollama(allowed)
+        openwebui_key = os.environ.get("WW_OPENWEBUI_API_KEY_FILE", "")
+        llm = OpenWebUI(allowed, openwebui_key) if openwebui_key else Ollama(allowed)
         asr = WhisperX(os.environ.get("WW_PROFILE", "cpu"), llm) if os.environ.get("WW_ASR_ENABLED") == "1" else None
         with Gateway(("0.0.0.0", 8765), load_hash("/run/secrets/discovery_hash"),
                      Store(data / "jobs.sqlite3"), llm, asr, registry="/run/auth/keys.json") as server:

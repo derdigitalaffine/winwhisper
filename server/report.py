@@ -15,7 +15,7 @@ OPTIONS = {"language", "detail", "focus", "verify", "include_sources"}
 
 
 def report_model(model):
-    return model_id(model) and model.lower().startswith(("gemma", "qwen")) and "cloud" not in model.lower() and "/" not in model
+    return model_id(model) and "cloud" not in model.lower()
 
 
 def text(value, limit):
@@ -73,7 +73,6 @@ def validate_report(payload):
 def generate_report_job(provider, payload, cancelled, progress=lambda _: None, pipeline=None):
     """No client-supplied paths; temporary checkpoints disappear after the job."""
     from whisperx_studio.reports import generate_report, ReportClient
-    from whisperx_studio.analysis import is_local_model
 
     model = payload["model"]
     deadline = time.monotonic() + 4 * 3600
@@ -83,6 +82,12 @@ def generate_report_job(provider, payload, cancelled, progress=lambda _: None, p
             raise JobError(409, "report_cancelled_or_timeout")
 
     class Client(ReportClient):
+        def check_model(self, selected):
+            check()
+            if selected != model or selected not in provider.models():
+                raise JobError(409, "report_model_unavailable")
+            return provider.request("/api/show", {"model": selected}, timeout=8)
+
         def request(self, route, payload=None, timeout=8):
             check()
             if route not in ("/api/show", "/api/tags", "/api/generate", "/api/ps"):
@@ -112,7 +117,7 @@ def generate_report_job(provider, payload, cancelled, progress=lambda _: None, p
                 raise RuntimeError("INVALID_JSON") from None
 
     check()
-    if not is_local_model(model) or model not in provider.models():
+    if model not in provider.models():
         raise JobError(409, "report_model_unavailable")
     client = Client()
     def notify(kind, value):

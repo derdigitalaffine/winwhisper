@@ -3,7 +3,7 @@ set -Eeuo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
 die(){ printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
-profile=""; port=""; models=""; asr=""; start=1
+profile=""; port=""; models=""; asr=""; openwebui_key_file=""; start=1
 while (($#)); do
   case "$1" in
     --profile) (($# >= 2)) || die "Profil fehlt"; profile="$2"; shift 2;;
@@ -27,6 +27,8 @@ mkdir -p .state; chmod 700 .state
 mkdir -p .state/jobs; chmod 700 .state/jobs
 [[ ! -L .state/auth ]] || die "Auth-Verzeichnis darf kein symbolischer Link sein."
 mkdir -p .state/auth; chmod 700 .state/auth
+[[ ! -L .state/openwebui.api_key ]] || die "OpenWebUI-Secret darf kein symbolischer Link sein."
+if [[ ! -e .state/openwebui.api_key ]]; then install -m 600 /dev/null .state/openwebui.api_key; fi
 exec 9>.state/bootstrap.lock
 flock -n 9 || die "Eine Einrichtung läuft bereits."
 python3 - <<'PY'
@@ -47,6 +49,7 @@ if [[ -f .env ]]; then
   port="${port:-$(read_env WW_PORT)}"
   models="${models:-$(read_env WW_LLM_MODELS)}"
   asr="${asr:-$(read_env WW_ASR_ENABLED)}"
+  openwebui_key_file="${openwebui_key_file:-$(read_env WW_OPENWEBUI_API_KEY_FILE)}"
 fi
 profile="${profile:-auto}"; port="${port:-8765}"
 models="${models:-gemma4:e2b,qwen3:14b-q4_K_M}"
@@ -104,9 +107,9 @@ os.chmod(hash_file, 0o600)
 PY
 tmp="$(mktemp .env.XXXXXX)"
 trap 'rm -f -- "$tmp"' EXIT
-printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\nWW_LLM_MODELS=%s\nWW_ASR_ENABLED=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" "$models" "$asr" >"$tmp"
+printf 'WW_UID=%s\nWW_GID=%s\nWW_PROFILE=%s\nWW_PORT=%s\nWW_LLM_MODELS=%s\nWW_ASR_ENABLED=%s\nWW_OPENWEBUI_API_KEY_FILE=%s\n' "$(id -u)" "$(id -g)" "$profile" "$port" "$models" "$asr" "$openwebui_key_file" >"$tmp"
 mv -f -- "$tmp" .env
-unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS WW_ASR_ENABLED
+unset COMPOSE_PROFILES WW_UID WW_GID WW_PROFILE WW_PORT WW_LLM_MODELS WW_ASR_ENABLED WW_OPENWEBUI_API_KEY_FILE
 compose=(docker compose --env-file .env -f compose.yaml --profile "$profile")
 if [[ "$asr" == 1 ]]; then
   compose+=(-f compose.asr.yaml)
