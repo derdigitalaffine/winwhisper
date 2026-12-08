@@ -10,6 +10,6 @@ contextBridge.exposeInMainWorld('studio',{
   setup:(action,data={})=>ipcRenderer.invoke('studio:setup',action,data),
   remoteProfile:(action,data={})=>ipcRenderer.invoke('studio:remote-profile',action,data),
   gpuDiagnostics:()=>ipcRenderer.invoke('studio:gpu-diagnostics'),
-  audio:{start:()=>ipcRenderer.invoke('studio:audio','start'),append:(id,sequence,pcm)=>ipcRenderer.invoke('studio:audio','append',{id,sequence,pcm}),stop:id=>ipcRenderer.invoke('studio:audio','stop',{id})},
+  audio:{start:(options={})=>ipcRenderer.invoke('studio:audio','start',options),append:(id,sequence,pcm)=>ipcRenderer.invoke('studio:audio','append',{id,sequence,pcm}),stop:id=>ipcRenderer.invoke('studio:audio','stop',{id})},
   onEvent:callback=>{const listener=(_e,payload)=>callback(payload);ipcRenderer.on('studio:event',listener);return ()=>ipcRenderer.removeListener('studio:event',listener);}
 });

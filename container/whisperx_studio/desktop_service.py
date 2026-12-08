@@ -741,6 +741,7 @@ class DesktopService:
                 if (
                     self.settings["live"]
                     and self.settings["finalize_live"]
+                    and not getattr(self, "defer_live_finalize", False)
                     and not self.cancel_event.is_set()
                 ):
                     self.transcribe_work(self.cancel_event)
@@ -753,6 +754,7 @@ class DesktopService:
                 self.status = "Aufnahme konnte nicht geladen werden: " + str(exc)[:300]
                 self.emit("error", self.status)
             finally:
+                self.defer_live_finalize = False
                 self.busy, self.operation = False, ""
                 self.push()
 

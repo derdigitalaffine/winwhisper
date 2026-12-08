@@ -15,7 +15,7 @@ app.setName('WinWhisper Studio');
 if(process.platform==='win32')app.setAppUserModelId('de.local.winwhisper.studio');
 const TRUSTED='winwhisper://app/index.html';
 protocol.registerSchemesAsPrivileged([{scheme:'winwhisper',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
-let win,runtime,gpuDiagnostics,backend,files,remoteProfiles,lastState=null,capture=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false,systemSetupFlight=null;
+let win,runtime,gpuDiagnostics,backend,files,remoteProfiles,lastState=null,capture=null,recordCaptureAuthorization=null,reconnecting=null,restoring=false,closing=false,quitting=false,closeTimer,fileTransfer=false,systemSetupFlight=null;
 const resourceRoot=()=>app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..');
 const allowed=new Set(['init','refresh','logs','cancel','waveform','settings','transcribe','generate','setup_speakers','metadata','update_segment','speakers','cut','trim','undo','model_pull','warmup_asr','remove_asr']);
 
@@ -104,13 +104,24 @@ async function chooseFile(mode,data={}){
   send({type:'log',data:'Exportiert: '+result.filePath});return true;
   } finally { fileTransfer=false;receive({type:'state',data:lastState||emptyState()}); }
 }
-async function startCapture(){
+async function startCapture(options={}){
   if(fileTransfer||capture||lastState?.busy||lastState?.recording)throw new Error('Eine Aufnahme, Dateiübertragung oder Verarbeitung läuft bereits.');
   if(!backend.child)throw new Error('Bitte zuerst die lokale KI-Laufzeit starten.');
   const file=path.join(runtime.workspace,'recordings',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID()+'.wav');
   const writer=new WavWriter(file),id=randomUUID();
-  capture={id,writer,peaks:[],stride:1,count:0,peak:0,lastEvent:0};
-  try{await backend.request('external_record_start',{path:files.logical(file)});return {id,rate:16000};}
+  let remote=null;
+  if(options.serverProfileId){
+    const auth=recordCaptureAuthorization;recordCaptureAuthorization=null;
+    const profile=remoteProfiles.find(options.serverProfileId);
+    if(!auth||auth.expires<Date.now()||auth.id!==profile.id||auth.model!==options.model||auth.url!==profile.url||auth.encryptedToken!==profile.encryptedToken){writer.close();throw new Error('Serverfreigabe abgelaufen. Bitte Aufnahme erneut starten und bestätigen.');}
+    remote={id:profile.id,model:auth.model,url:profile.url,encryptedToken:profile.encryptedToken};
+  }else recordCaptureAuthorization=null;
+  capture={id,writer,remote,peaks:[],stride:1,count:0,peak:0,lastEvent:0};
+  try{
+    await backend.request('external_record_start',{path:files.logical(file),server_finalize:!!remote});
+    if(remote)send({type:'remote_operation',data:{state:'recording',message:'Aufnahme läuft lokal · Servertranskription folgt nach dem Stoppen.'}});
+    return {id,rate:16000};
+  }
   catch(error){writer.close();capture=null;throw error;}
 }
 function appendCapture(id,sequence,pcm){
@@ -129,6 +140,29 @@ async function stopCapture(id){
   const c=capture;if(!c)return true;if(id&&id!==c.id)throw new Error('Ungültige Aufnahme.');
   capture=null;
   try{c.writer.close();}finally{if(backend.child)await backend.request('record_stop');}
+  if(c.remote){
+    const status=(state,message)=>send({type:'remote_operation',data:{state,message}});
+    try{
+      status('preparing','Aufnahme lokal gespeichert · Projekt wird für den Server vorbereitet …');
+      await new Promise((resolve,reject)=>{
+        let timer,listener;
+        const done=()=>{clearTimeout(timer);backend.off('event',listener);};
+        listener=event=>{
+          if(event.type!=='state'||event.data.recording||event.data.busy)return;
+          if(!event.data.project){done();reject(new Error(event.data.status||'Aufnahme konnte nicht geladen werden.'));return;}
+          done();resolve();
+        };
+        backend.on('event',listener);
+        timer=setTimeout(()=>{done();reject(new Error('Vorbereitung der Aufnahme dauerte zu lange. Die lokale Aufnahme bleibt erhalten.'));},10*60*1000);
+        if(lastState&&!lastState.busy&&!lastState.recording&&lastState.project){done();resolve();}
+      });
+      const current=remoteProfiles.find(c.remote.id);
+      if(current.url!==c.remote.url||current.encryptedToken!==c.remote.encryptedToken)throw new Error('Serverprofil wurde während der Aufnahme geändert. Die Aufnahme bleibt lokal erhalten.');
+      status('working','Audio wird sicher an den Server übertragen und transkribiert …');
+      await backend.request('remote_transcribe',{url:current.url,token:remoteProfiles.decrypt(current),model:c.remote.model});
+      status('working','Server verarbeitet die Aufnahme · Fortschritt erscheint in der Statuszeile …');
+    }catch(error){status('error','Servertranskription fehlgeschlagen: '+error.message+' Die Aufnahme bleibt lokal erhalten.');}
+  }
   return true;
 }
 async function systemAction(action,options={}){
@@ -208,7 +242,7 @@ else{
     ipcMain.handle('studio:command',(e,action,data)=>{checkSender(e);return command(action,data);});
     ipcMain.handle('studio:file',(e,mode,data)=>{checkSender(e);return chooseFile(mode,data);});
     ipcMain.handle('studio:recent',(e,file)=>{checkSender(e);if(!lastState?.recent.some(r=>r.path===file))throw new Error('Projekt ist nicht in der Bibliothek.');return backend.request('open_project',{path:file});});
-    ipcMain.handle('studio:audio',async(e,action,data={})=>{checkSender(e);if(action==='start')return startCapture();if(action==='append')return appendCapture(data.id,data.sequence,data.pcm);if(action==='stop')return stopCapture(data.id);throw new Error('Ungültige Audioaktion.');});
+    ipcMain.handle('studio:audio',async(e,action,data={})=>{checkSender(e);if(action==='start')return startCapture(data);if(action==='append')return appendCapture(data.id,data.sequence,data.pcm);if(action==='stop')return stopCapture(data.id);throw new Error('Ungültige Audioaktion.');});
     ipcMain.handle('studio:gpu-diagnostics',(e)=>{checkSender(e);return gpuDiagnostics.snapshot({transcriptionDevice:lastState?.settings?.device||'auto'});});
     let remoteTestFlight=false;
     ipcMain.handle('studio:remote-profile',async(e,action,data={})=>{
@@ -219,6 +253,24 @@ else{
         remoteTestFlight=true;
         try{return await (action==='test'?remoteProfiles.test(data):remoteProfiles.smoke(data));}
         finally{remoteTestFlight=false;}
+      }
+      if(action==='record-consent'){
+        if(!backend.child||runtime.mode!=='native')throw new Error('Servertranskription nach Mikrofonaufnahme benötigt die installierte lokale Windows-Aufnahmeumgebung.');
+        if(fileTransfer||lastState?.busy||lastState?.recording||capture||remoteTestFlight||runtime.flight||systemSetupFlight)throw new Error('Bitte laufende Arbeit zuerst beenden.');
+        const profile=remoteProfiles.find(data.id),model=data.model;
+        if(typeof model!=='string'||!['tiny','base','small','medium','large-v3'].includes(model))throw new Error('Ungültiges Server-Whisper-Modell.');
+        send({type:'remote_operation',data:{state:'checking',message:'Serververbindung und Modell werden geprüft …'}});
+        let checked;
+        try{checked=await remoteProfiles.test({id:profile.id});}catch(error){send({type:'remote_operation',data:{state:'error',message:'Server nicht erreichbar: '+error.message}});throw error;}
+        if(!checked.asr||checked.missingScopes.length||!checked.models.some(item=>item.type==='asr'&&item.id===model))throw new Error('Server oder ausgewähltes Whisper-Modell ist nicht verfügbar.');
+        const snapshot={id:profile.id,model,url:profile.url,encryptedToken:profile.encryptedToken};
+        const consent=await dialog.showMessageBox(win,{type:'question',message:'Aufnahme nach dem Stoppen auf dem Server transkribieren?',detail:'Ziel: '+profile.name+' · '+profile.url+' · Modell '+model+'\nWährend der Aufnahme bleibt die Audiodatei lokal. Nach dem Stoppen wird sie verschlüsselt übertragen. Serverseitige Live-Textvorschau ist nicht verfügbar.',buttons:['Abbrechen','Aufnehmen und danach senden'],defaultId:0,cancelId:0});
+        if(consent.response!==1){send({type:'remote_operation',data:{state:'ready',message:'Server bereit · Übertragung abgebrochen.'}});return false;}
+        const current=remoteProfiles.find(profile.id);
+        if(current.url!==snapshot.url||current.encryptedToken!==snapshot.encryptedToken)throw new Error('Serverprofil wurde geändert. Bitte erneut prüfen.');
+        recordCaptureAuthorization={...snapshot,expires:Date.now()+60_000};
+        send({type:'remote_operation',data:{state:'ready',message:'Server bereit · Aufnahme bleibt lokal bis zum Stoppen.'}});
+        return true;
       }
       if(action==='report'){
         if(!backend.child||!['native','thin'].includes(runtime.mode))throw new Error('Remote-Auswertungen benötigen eine Windows-Projektlaufzeit.');

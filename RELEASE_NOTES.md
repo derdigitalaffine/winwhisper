@@ -1,3 +1,9 @@
+# WinWhisper Studio 1.0.8 – Serveraufnahme mit Fortschrittsanzeige
+
+- Servermodus transkribiert Mikrofonaufnahmen jetzt nach dem Stoppen: Die Datei bleibt bis zur ausdrücklichen Bestätigung lokal, wird danach an das ausgewählte Whisper-Modell gesendet und lokal ins Projekt übernommen.
+- Die Oberfläche zeigt Serverprüfung, Erreichbarkeit, lokale Aufnahme, Upload und laufende Verarbeitung mit Statusmeldungen an. Serverseitige Live-Textvorschau wird als nicht verfügbar gekennzeichnet.
+- Lokale Transkription und lokale Live-Vorschau bleiben im lokalen Modus erhalten.
+
 # WinWhisper Studio 1.0.7 – Serverauswahl in Windows-Einstellungen
 
 - Zeigt den Schalter „Lokal / WinWhisper-Server“ zuverlässig in den Transkriptionseinstellungen auf Windows, auch wenn der interne Laufzeitstatus anders benannt ist.

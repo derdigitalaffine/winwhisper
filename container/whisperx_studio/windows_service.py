@@ -430,8 +430,13 @@ class WindowsService(base.DesktopService):
             self.record_path, self.record_log = path, None
             self.project = self.doc = self.project_path = None
             self.live_segments = []
-            self.status = "Windows-Mikrofonaufnahme läuft …"
-            if self.settings["live"]:
+            self.defer_live_finalize = bool(data.get("server_finalize", False))
+            self.status = (
+                "Aufnahme läuft lokal · Servertranskription folgt nach dem Stoppen …"
+                if self.defer_live_finalize
+                else "Windows-Mikrofonaufnahme läuft …"
+            )
+            if self.settings["live"] and not self.defer_live_finalize:
                 try:
                     self.start_live(path)
                 except OSError as exc:

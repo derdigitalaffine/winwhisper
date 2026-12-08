@@ -6,7 +6,7 @@
     const devices=await navigator.mediaDevices.enumerateDevices();
     return [{name:'Standardmikrofon',value:''},...devices.filter(d=>d.kind==='audioinput'&&d.deviceId!=='default').map((d,i)=>({name:d.label||`Mikrofon ${i+1}`,value:d.deviceId}))];
   }
-  async function start(settings){
+  async function start(settings,options={}){
     if(active||starting)throw new Error('Die Aufnahme läuft bereits.');starting=true;
     let stream,context,session;
     try{
@@ -15,7 +15,7 @@
       await context.audioWorklet.addModule('pcm-worklet.js');
       const node=new AudioWorkletNode(context,'local-pcm',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[1]});
       const source=context.createMediaStreamSource(stream);source.connect(node);node.connect(context.destination);
-      session=await window.studio.audio.start();
+      session=await window.studio.audio.start(options);
       const record={id:session.id,stream,context,node,source,sequence:0,queue:Promise.resolve(),queued:0,stopping:false,error:null,flushed:null};
       active=record;
       const fail=error=>{
