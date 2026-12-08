@@ -25,6 +25,7 @@
   Push $R5
   Push $R6
   Push $R7
+  StrCpy $R7 "CurrentUser"
   !insertmacro WWReadPrevious HKCU $R0 $R1 $R2
   !insertmacro WWReadPrevious HKLM $R3 $R4 $R5
 
@@ -44,11 +45,18 @@
     StrCpy $R0 $R3
     StrCpy $R1 $R4
     StrCpy $R2 $R5
+    StrCpy $R7 "all"
   ${EndIf}
 
   ${If} $R0 != ""
   ${OrIf} $R1 != ""
   ${OrIf} $R2 != ""
+    ; A scope change can otherwise leave a second installation behind.
+    ${If} $installMode != $R7
+      MessageBox MB_ICONSTOP "WinWhisper ist bereits in einem anderen Installationsbereich vorhanden. Bitte die bisherige Installationsart beibehalten oder die bisherige Version zuerst deinstallieren." /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
     ; Older NSIS releases may have saved a quoted /D path.
     ${WordReplace} $R0 '"' "" "+" $R0
     ${If} $R0 == ""
@@ -88,6 +96,26 @@
   Pop $R2
   Pop $R1
   Pop $R0
+  ClearErrors
+!macroend
+
+; Existing registrations fix the installation scope on the assisted page.
+; New installations retain the normal choice. The uninstaller is unaffected.
+!macro customInstallMode
+  !ifndef BUILD_UNINSTALLER
+    Push $R0
+    ReadRegStr $R0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $R0 != ""
+      StrCpy $isForceCurrentInstall "1"
+    ${Else}
+      ReadRegStr $R0 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ${If} $R0 != ""
+        StrCpy $isForceMachineInstall "1"
+      ${EndIf}
+    ${EndIf}
+    Pop $R0
+    ClearErrors
+  !endif
 !macroend
 
 !macro customUnInstall

@@ -19,9 +19,9 @@ Invoke-WebRequest -Uri "$base/$oldName.sha256" -OutFile "$oldSetup.sha256"
 $expected = (Get-Content -LiteralPath "$oldSetup.sha256" -Raw).Trim().Split(' ')[0]
 if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $oldSetup -Algorithm SHA256).Hash -ne $expected) { throw 'Prüfsumme der veröffentlichten Altversion falsch.' }
 
-function Invoke-Setup([string]$File, [string]$Directory, [bool]$ExpectSuccess = $true) {
+function Invoke-Setup([string]$File, [string]$Directory, [bool]$ExpectSuccess = $true, [string]$Scope = '/currentuser') {
     # /D must be the last argument and unquoted, even when the path has spaces.
-    $process = Start-Process -FilePath $File -ArgumentList "/S /currentuser /D=$Directory" -Wait -PassThru
+    $process = Start-Process -FilePath $File -ArgumentList "/S $Scope /D=$Directory" -Wait -PassThru
     if (($process.ExitCode -eq 0) -ne $ExpectSuccess) { throw "Unerwarteter Setup-Exitcode: $($process.ExitCode)" }
 }
 
@@ -60,6 +60,11 @@ function Assert-UserData {
         if (-not (Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file).Hash -ne $sentinels[$file]) { throw "Benutzerdaten verändert: $file" }
     }
 }
+
+# Changing scope is blocked rather than leaving a second installation.
+Invoke-Setup $newSetup $newDir $false '/allusers'
+$null = Assert-Installation $oldDir $PreviousVersion
+Assert-UserData
 
 # A broken registration must not overwrite an existing installation.
 $oldUninstaller = Join-Path $oldDir 'Uninstall WinWhisper Studio.exe'
