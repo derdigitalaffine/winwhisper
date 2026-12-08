@@ -1,3 +1,8 @@
+# WinWhisper Studio 1.0.6 – Servertranskription auswählen
+
+- Windows-Transkription kann in den Einstellungen zwischen lokal und WinWhisper-Server umgeschaltet werden. Serverprofil und freigegebenes Whisper-Modell werden geprüft; die Übertragung braucht weiterhin eine ausdrückliche Bestätigung.
+- Whisper medium ist auf dem WinWhisper-Server zusätzlich zu small verfügbar.
+
 # WinWhisper Studio 1.0.5 – Serverbetrieb und Installationsverbesserungen
 
 - Erkennt registrierte Altinstallationen vor dem Setup, zeigt die installierte Version und den bisherigen Ordner an und verwendet die reguläre datenerhaltende NSIS-Upgrade-Routine.
