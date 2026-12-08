@@ -101,7 +101,8 @@ def _decode_opus_locked(source, store, run):
     directory = Path(tempfile.mkdtemp(prefix="asr-decode-", dir=store.audio_dir))
     target = directory / "canonical.wav"
     common = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"]
-    probe = ["ffprobe", *common, "-show_entries", "format=format_name,duration:stream=codec_name,codec_type",
+    # ffprobe does not support ffmpeg's -nostdin option.
+    probe = ["ffprobe", *common[1:], "-show_entries", "format=format_name,duration:stream=codec_name,codec_type",
              "-of", "json", str(source)]
     try:
         metadata = json.loads(run(probe, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
