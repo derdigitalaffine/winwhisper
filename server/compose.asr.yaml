@@ -1,0 +1,15 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.asr
+      additional_contexts:
+        engine: ../container
+    environment:
+      WW_ASR_ENABLED: "1"
+    volumes:
+      - ./.state/asr-models:/models
+    mem_limit: 12g
+    pids_limit: 512
+    tmpfs:
+      - /tmp:size=256m,mode=1777

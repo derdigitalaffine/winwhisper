@@ -46,13 +46,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--stop-file", type=Path, required=True)
     parser.add_argument("--language", default="de")
+    parser.add_argument("--model", choices=("tiny", "base", "small", "medium", "large-v3"), default="small")
     parser.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     selected = policy(args.device)
 
     def load_model():
-        return WhisperModel("small", device=selected["device"], compute_type=selected["compute"], cpu_threads=4, local_files_only=True)
+        return WhisperModel(args.model, device=selected["device"], compute_type=selected["compute"], cpu_threads=4, local_files_only=True)
 
     try:
         model = load_model()
@@ -62,7 +63,7 @@ def main():
         emit("diagnostic", message="Live CPU-Fallback: " + str(exc))
         selected = policy("cpu")
         model = load_model()
-    emit("ready", message=f"Live-Modell: {selected['device']} · {selected['compute']} · {selected['reason']}")
+    emit("ready", message=f"Live-Modell {args.model}: {selected['device']} · {selected['compute']} · {selected['reason']}")
     rate, stride, context = 16000, 4 * 16000, 2 * 16000
     next_end, previous_end, committed_until = stride, 0, -1.0
     transcript = []

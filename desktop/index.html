@@ -74,8 +74,8 @@
         <div class="sidebar-footer">
           <span class="privacy-symbol" data-icon="shield"></span>
           <div>
-            <strong>Dein Gespräch bleibt hier.</strong
-            ><span>Lokal auf deinem Rechner</span>
+            <strong>Deine Projekte bleiben lokal.</strong
+            ><span>Serverübertragung nur nach Freigabe</span>
           </div>
           <button
             class="icon-btn dark"
@@ -479,7 +479,9 @@
       <form id="analysisForm">
         <div class="dialog-scroll">
           <div id="profileGrid" class="profile-grid"></div>
-          <div class="form-section-label">LOKALES MODELL</div>
+          <div class="form-section-label">VERARBEITUNG UND MODELL</div>
+          <label class="input-group"><span>Ausführungsort</span><select id="reportServer"><option value="">Lokal (Ollama)</option></select></label>
+          <p id="reportServerStatus" class="form-hint" role="status"></p>
           <div class="model-options">
             <label class="input-group"
               ><span>Auswerten mit</span
@@ -541,8 +543,7 @@
           <div id="reportModelHint" class="form-hint">
             <span data-icon="shield"></span
             ><span
-              >Verarbeitung ausschließlich mit lokalem Ollama. Bei langen
-              Sitzungen werden fertige Abschnitte zwischengespeichert.</span
+              >Lokale oder ausdrücklich bestätigte serverseitige Verarbeitung. Bei langen Sitzungen werden Abschnitte innerhalb des Auftrags zwischengespeichert.</span
             >
           </div>
         </div>
@@ -578,6 +579,13 @@
       <form id="settingsForm">
         <div class="dialog-scroll">
           <div class="form-grid">
+            <label class="input-group asr-target-group"
+              ><span>Verarbeitungsort</span
+              ><select id="asrExecution">
+                <option value="local">Lokal auf diesem Rechner</option>
+                <option value="server">WinWhisper-Server</option>
+              </select></label
+            ><div id="asr-target-spacer" class="asr-target-spacer"></div>
             <label class="input-group"
               ><span>Sprache der Aufnahme</span
               ><select id="asrLanguage">
@@ -607,6 +615,16 @@
                 <option value="auto">Automatisch · höchstens 15</option>
               </select></label
             >
+          </div>
+          <div id="asrRemoteControls" class="setting-block asr-remote-controls" hidden>
+            <div class="form-grid">
+              <label class="input-group"
+                ><span>Serverprofil</span><select id="asrServerProfile"></select></label
+              ><label class="input-group"
+                ><span>Whisper-Modell auf dem Server</span><select id="asrServerModel"></select></label
+            ></div>
+            <p id="asrRemoteStatus" class="form-note" role="status" aria-live="polite"></p>
+            <button type="button" class="text-button" id="asrConfigureServer">Serverprofil einrichten<span data-icon="arrow-right"></span></button>
           </div>
           <div class="setting-block">
             <label class="switch-label"
@@ -696,6 +714,7 @@
               ></label
             >
           </div>
+          <p id="recordServerNote" class="form-note" role="status" aria-live="polite" hidden></p>
         </div>
         <div class="dialog-footer">
           <button type="button" class="btn btn-white" data-close="recordDialog">
@@ -906,6 +925,7 @@
     <script src="native-recorder.js"></script>
     <script src="app.js"></script>
     <script src="setup.js"></script>
+    <script src="remote-setup.js"></script>
   
 
 

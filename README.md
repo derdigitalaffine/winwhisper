@@ -33,7 +33,7 @@ sollten vor der Verwendung geprüft werden.
    und lade das neueste signaturunabhängige Windows-x64-Setup und die zugehörige
    SHA-256-Prüfsumme herunter. Die Releases werden nur nach erfolgreichem Windows-Build
    automatisiert aus `main` veröffentlicht.
-2. Starte `WinWhisper-Studio-1.0.3-Setup-x64.exe` (oder die entsprechend neuere Version).
+2. Starte `WinWhisper-Studio-1.0.5-Setup-x64.exe` (oder die entsprechend neuere Version).
 3. Beim ersten Start öffnet sich der Einrichtungsassistent. **Windows nativ** ist der
    empfohlene Standard und benötigt weder WSL noch Docker Desktop. WinWhisper richtet eine
    eigene Python-3.12-Umgebung im Benutzer-Arbeitsordner ein. Fehlt Python 3.12 x64, versucht
@@ -198,3 +198,24 @@ und [Ollama GPU-Unterstützung](https://docs.ollama.com/gpu).
 ### Geführter Schnellstart unter Windows
 
 Nach der Installation der Windows-EXE öffnet WinWhisper bei fehlender Laufzeit den Einrichtungsdialog. Wähle das gewünschte Whisper-Modell (Small ist der Standard) und klicke **Automatisch einrichten**. Der Schnellstart richtet Python und WhisperX ein, erkennt NVIDIA automatisch mit CPU-Fallback und lädt danach das ausgewählte Modell. Bereits geprüfte Komponenten werden nicht erneut eingerichtet. Internet und mehrere GB freier Speicher sind erforderlich. Der Fortschritt wird anhand realer Schritte und im Einrichtungsprotokoll angezeigt. Ein laufender Modell-Download lässt sich abbrechen; beim erneuten Start werden vorhandene Komponenten wiederverwendet. Ein Fehler bleibt sichtbar und die Einrichtung kann erneut versucht werden. Docker/WSL, manuelle CPU-/GPU-Auswahl, Reparatur, Ollama und weitere Modelle sind unter **Erweiterte Einrichtung und Reparatur** erreichbar. Aufnahmen und Transkriptionen bleiben lokal.
+
+
+## Zentraler KI-Server (Entwicklung)
+
+Das [Docker-Compose-Servergerüst](server/README.md) kann separat unter Linux eingerichtet werden. Eine experimentelle lokale LLM-Job-API und optionaler WhisperX-Batchbetrieb sind verfügbar; Windows-Anbindung für Batch-ASR und strukturierte Auswertungen ist als Vorschau verfügbar. Kein produktiver Einsatz. Roadmap: #10.
+
+Die Windows-Einrichtung enthält eine Vorschau für zentrale KI-Serverprofile mit Verbindungstest und verschlüsselter Tokenablage. Die Modelle werden abgefragt; experimentelle Remote-Batch-Transkription ist ausdrücklich wählbar. HTTPS ist außerhalb von Loopback zwingend; Zertifikate müssen im System vertrauenswürdig sein. Lokale Projekte und KI-Verarbeitung bleiben unverändert.
+
+Der optionale LLM-Testauftrag sendet nach ausdrücklicher Bestätigung ausschließlich einen synthetischen Testtext, fragt den Jobstatus ab, prüft das Ergebnis und löscht den Testjob. Es werden keine Projektdaten übertragen.
+
+Experimentelle Remote-Transkription: lokale native Projektlaufzeit starten, Aufnahme öffnen, Serverprofil speichern, gewünschtes Whisper-Modell und Sprache in den Transkriptionseinstellungen wählen (Sprechertrennung aus). In Einrichtung → Zentraler KI-Server → Aktuelle Aufnahme auf Server transkribieren. Die App bestätigt Ziel und Übertragung, rendert nur die geschnittene PCM-Fassung, prüft Modell/Rechte, überträgt gestreamt mit SHA-256 und übernimmt validierte Zeitmarken ins lokale Projekt. Keine automatische Übertragung oder lokaler Fallback. Windows-Python verwendet die Systemzertifikate; Docker-Client, Live-ASR und Sprechertrennung noch nicht unterstützt. Kein persistentes Remote-Jobhandle; bei App-Absturz kann ein Serverjob weiterlaufen. Nur freigegebene synthetische Testdaten.
+
+**Schlanker Serverbetrieb (Windows-Vorschau):** Einrichtung → Erweiterte Einrichtung → Lokale Laufzeit → Zentraler Server · schlanke Projektlaufzeit → Projektlaufzeit einrichten. Eine getrennte Python-3.12-Umgebung installiert ausschließlich NumPy und imageio-ffmpeg, keine WhisperX-/PyTorch-/CUDA-/Ollama-Abhängigkeiten. Aufnahme, Dateimport, Schnitt, Projektbearbeitung und Exporte bleiben verfügbar; Remote-ASR wird über das gespeicherte Serverprofil ausdrücklich gestartet. Kein automatischer KI-Fallback. Lokale KI ist in diesem Modus nicht verfügbar; Remote-Berichte werden über den Auswertungsdialog gestartet. Python/FFmpeg bleiben lokale Voraussetzungen; kein vollständig Python-freier Client. Bestehende native Laufzeit bleibt unangetastet.
+
+Das ASR-Resultat wird erst nach erfolgreicher lokaler Projektübernahme serverseitig gelöscht. Bei einem Speicherfehler bleibt es bis zum Server-TTL erhalten; ein automatisches Wiederanfügen nach App-Neustart ist noch nicht implementiert.
+
+Serverauswertungen: im bestehenden Auswertungsdialog unter Ausführungsort ein gespeichertes Serverprofil auswählen, Protokollart, Modell(e) und Optionen wählen. Nach ausdrücklicher Bestätigung werden nur Transkript/Sitzungsangaben übermittelt. Alle sieben Reportarten verwenden die bestehende Prompt- und Belegpipeline; Ergebnisse werden vor der Serverlöschung lokal gespeichert. Vergleich zweier Modelle läuft seriell, fertige Teilergebnisse bleiben bei Abbruch erhalten. Lokale Verarbeitung weiterhin im nativen Modus. Schlanke Windows-Laufzeit unterstützt jetzt auch Remote-Berichte; kein automatischer Fallback.
+
+### Update und Neuinstallation unter Windows
+
+Offizielle Altversionen mit unveränderter WinWhisper-Installationskennung werden erkannt. Das Setup zeigt die bisherige Version und den Installationsordner an; nach Bestätigung übernimmt die NSIS-Upgrade-Routine die Deinstallation der alten Programmdateien, auch bei einer Änderung des Programmordners. Aufnahmen, Projekte, Einstellungen, Modelle und die lokale Laufzeit im Benutzerordner bleiben erhalten. Vorher laufende Aufnahmen beenden. Ein fehlender Alt-Uninstaller oder zwei parallele Benutzer-/Computerregistrierungen erfordern zunächst eine Reparatur bzw. manuelle Entfernung der nicht benötigten Installation. Downgrades und unbeabsichtigte Wechsel zwischen Benutzer- und Computerinstallation werden blockiert. Unregistrierte portable Kopien und Installationen anderer Benutzer werden bewusst nicht automatisch gelöscht. Automatisierte Windows-CI testet die veröffentlichte Version 1.0.4 gegen das neue Setup mit Prüfsumme, Pfadwechsel und unveränderten Benutzerdaten.

@@ -13,7 +13,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+import wave
 
 from . import core
 
@@ -190,7 +193,72 @@ class WindowsService(base.DesktopService):
     def _state(self):
         state = super()._state()
         state["platform"] = os.environ.get("WINWHISPER_PLATFORM", "windows-container")
+        state["benchmark_result"] = getattr(self, "benchmark_result", "")
         return state
+
+    def benchmark_asr_work(self, cancel):
+        """Run a short local ASR job without importing or saving its transcript."""
+        self.require_project()
+        settings = dict(self.settings)
+        limit = 30
+        with tempfile.TemporaryDirectory(prefix="winwhisper-benchmark-") as temp:
+            audio_path = Path(temp) / "sample.wav"
+            remaining = limit * core.RATE
+            copied = 0
+            with wave.open(str(self.doc.preview), "rb") as src, wave.open(str(audio_path), "wb") as dst:
+                dst.setparams(src.getparams())
+                if src.getnchannels() != 1 or src.getframerate() != core.RATE:
+                    raise ValueError("Die lokale Audio-Arbeitskopie hat ein unerwartetes Format.")
+                for start, end in self.doc.spans:
+                    if cancel.is_set():
+                        raise InterruptedError()
+                    first, last = round(start * core.RATE), round(end * core.RATE)
+                    take = min(max(0, last - first), remaining)
+                    if take <= 0:
+                        continue
+                    src.setpos(min(first, src.getnframes()))
+                    frames = src.readframes(take)
+                    dst.writeframesraw(frames)
+                    count = len(frames) // 2
+                    copied += count
+                    remaining -= count
+                    if remaining <= 0:
+                        break
+            duration = copied / core.RATE
+            if duration < 2:
+                raise ValueError("Für den Leistungstest werden mindestens 2 Sekunden behaltenes Audio benötigt.")
+
+            command = self.cli_command(
+                str(audio_path), "--model", settings["asr_model"],
+                "--studio-performance", "--vad_method", "silero",
+                "--output_dir", str(Path(temp) / "output"),
+            )
+            if settings["device"] == "auto":
+                command.append("--studio-auto-device")
+            else:
+                command += ["--device", "cuda" if settings["device"] == "gpu" else "cpu"]
+            if settings["language"] != "auto":
+                command += ["--language", settings["language"]]
+            self.status = f"Lokaler Leistungstest läuft · {duration:.0f} Sekunden Audio · {settings['asr_model']} …"
+            self.push()
+            runtime = "Geräteauswahl nicht gemeldet"
+            def on_line(line):
+                nonlocal runtime
+                self.log(line)
+                if "WinWhisper:" in line:
+                    runtime = line.split("WinWhisper:", 1)[1].strip()
+            started = time.perf_counter()
+            self.run_process(command, cancel, on_line=on_line)
+            elapsed = time.perf_counter() - started
+            ratio = elapsed / duration
+            speed = "schneller als Echtzeit" if ratio < 1 else "langsamer als Echtzeit"
+            self.benchmark_result = (
+                f"Leistungstest fertig · {settings['asr_model']} · {runtime} · "
+                f"{duration:.1f} s Audio in {elapsed:.1f} s · {ratio:.2f}× Echtzeit ({speed}). "
+                "Nur lokal verarbeitet; das Testergebnis wurde nicht ins Projekt übernommen."
+            )
+            self.status = self.benchmark_result
+            self.log(self.benchmark_result)
 
     def _refresh_connections(self):
         try:
@@ -302,7 +370,107 @@ class WindowsService(base.DesktopService):
         self.commit_project(candidate)
         self.status = f"Transkript fertig · {len(self.project['segments'])} Abschnitte."
 
+    def remote_transcribe_work(self, data, cancel):
+        from .remote_asr import RemoteASR
+        self.require_project()
+        settings = dict(self.settings)
+        model = data.get("model", settings["asr_model"])
+        if model not in RemoteASR.MODELS:
+            raise ValueError("Ungültiges Whisper-Modell für die Servertranskription.")
+        diarize = data.get("diarize", settings["diarize"])
+        speaker_count = data.get("speaker_count", settings["speaker_count"])
+        if not isinstance(diarize, bool) or (speaker_count != "auto" and
+                (not str(speaker_count).isdigit() or not 1 <= int(speaker_count) <= 15)):
+            raise ValueError("Ungültige Sprechertrennungseinstellung.")
+        revision = core.fingerprint(self.project)
+        target = Path(self.project["directory"]) / ("remote-" + base.uuid.uuid4().hex + ".wav")
+        self.status = "Geschnittene Audiofassung wird vorbereitet …"
+        self.push()
+
+        def progress(message):
+            self.status = message
+            self.emit("progress", {"text": message})
+            self.push()
+
+        def commit(result):
+            if cancel.is_set() or self.closed:
+                raise InterruptedError()
+            if core.fingerprint(self.project) != revision:
+                raise ValueError("Das Projekt wurde verändert; Serverergebnis nicht übernommen.")
+            segments = core.transcript_segments(result)
+            if any(s["end"] > self.doc.duration + 0.1 for s in segments):
+                raise ValueError("Serverzeitmarken passen nicht zur Audiofassung.")
+            candidate = base.copy.deepcopy(self.project)
+            candidate["segments"] = segments
+            candidate.pop("preliminary", None)
+            self.commit_project(candidate)
+            self.status = f"Servertranskript fertig · {len(segments)} Abschnitte."
+
+        try:
+            self.doc.render(target, cancel=cancel)
+            RemoteASR(data["url"], data["token"]).transcribe(
+                target, model, settings["language"], cancel, progress,
+                lambda job: self.log("Remote-ASR-Auftrag: " + job), commit=commit,
+                diarize=diarize, speaker_count=speaker_count)
+        finally:
+            target.unlink(missing_ok=True)
+
+    def remote_generate_work(self, data, cancel):
+        from .remote_report import RemoteReport, report_project, OPTIONS
+        self.require_project()
+        kind, models = data.get("kind"), data.get("models")
+        options = {**OPTIONS, **data.get("options", {})}
+        if kind not in base.PROFILES or not isinstance(models, list) or not 1 <= len(models) <= 2 or len(set(models)) != len(models):
+            raise ValueError("Ungültige Auswertungsart oder Modellauswahl.")
+        revision = core.fingerprint(self.project)
+        snapshot = report_project(self.project)
+        group = base.uuid.uuid4().hex
+        client = RemoteReport(data["url"], data["token"])
+
+        def progress(message):
+            self.status = message
+            self.emit("progress", {"text": message})
+            self.push()
+
+        def commit(report):
+            if cancel.is_set() or self.closed:
+                raise InterruptedError()
+            if core.fingerprint(self.project) != revision:
+                raise ValueError("Projekt wurde geändert; Serverauswertung nicht übernommen.")
+            candidate = base.copy.deepcopy(self.project)
+            report = base.copy.deepcopy(report)
+            report.update(fingerprint=revision, group=group, processing="remote")
+            candidate.setdefault("reports", []).append(report)
+            self.commit_project(candidate)
+            self.push()
+            self.emit("report_ready", {"index": len(self.project["reports"])-1, "kind": kind, "model": report["model"]})
+
+        for model in models:
+            client.generate(snapshot, model, kind, options, cancel, progress,
+                            lambda job: self.log("Remote-Auswertung: " + job), commit)
+        self.status = base.PROFILES[kind]["label"] + " · Serverauswertung fertig."
+
     def command(self, action, data):
+        if action == "benchmark_asr":
+            self.require_project()
+            if not isinstance(self.doc, core.AudioEdit):
+                raise ValueError("Bitte zuerst ein lokales Audioprojekt öffnen.")
+            self.start_job("Lokaler Whisper-Leistungstest", self.benchmark_asr_work)
+            return True
+        if action == "remote_generate":
+            self.require_project()
+            if not self.project.get("segments"):
+                raise ValueError("Bitte zuerst ein Transkript erstellen.")
+            if not isinstance(data.get("url"), str) or not isinstance(data.get("token"), str):
+                raise ValueError("Ungültiges Serverprofil.")
+            self.start_job("Serverauswertung", lambda cancel: self.remote_generate_work(data, cancel))
+            return True
+        if action == "remote_transcribe":
+            self.require_project()
+            if not isinstance(data.get("url"), str) or not isinstance(data.get("token"), str):
+                raise ValueError("Ungültiges Serverprofil.")
+            self.start_job("Servertranskription", lambda cancel: self.remote_transcribe_work(data, cancel))
+            return True
         if action in self.PATH_ACTIONS and isinstance(data, dict) and "path" in data:
             data = dict(data)
             data["path"] = str(workspace_path(data["path"]))
@@ -338,8 +506,13 @@ class WindowsService(base.DesktopService):
             self.record_path, self.record_log = path, None
             self.project = self.doc = self.project_path = None
             self.live_segments = []
-            self.status = "Windows-Mikrofonaufnahme läuft …"
-            if self.settings["live"]:
+            self.defer_live_finalize = bool(data.get("server_finalize", False))
+            self.status = (
+                "Aufnahme läuft lokal · Servertranskription folgt nach dem Stoppen …"
+                if self.defer_live_finalize
+                else "Windows-Mikrofonaufnahme läuft …"
+            )
+            if self.settings["live"] and not self.defer_live_finalize:
                 try:
                     self.start_live(path)
                 except OSError as exc:

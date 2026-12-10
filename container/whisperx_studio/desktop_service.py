@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import base64
 import datetime as dt
 import json
 import os
@@ -741,6 +742,7 @@ class DesktopService:
                 if (
                     self.settings["live"]
                     and self.settings["finalize_live"]
+                    and not getattr(self, "defer_live_finalize", False)
                     and not self.cancel_event.is_set()
                 ):
                     self.transcribe_work(self.cancel_event)
@@ -753,6 +755,7 @@ class DesktopService:
                 self.status = "Aufnahme konnte nicht geladen werden: " + str(exc)[:300]
                 self.emit("error", self.status)
             finally:
+                self.defer_live_finalize = False
                 self.busy, self.operation = False, ""
                 self.push()
 
@@ -873,6 +876,7 @@ class DesktopService:
             "undo",
             "save_as",
             "import_transcript",
+            "remote_live_commit",
         }
         if action not in transactional:
             return self._command(action, data)
@@ -886,6 +890,16 @@ class DesktopService:
                 raise
 
     def _command(self, action, data):
+        if action == "remote_live_encode":
+            encoded = data.get("pcm")
+            if not isinstance(encoded, str) or len(encoded) > 180000:
+                raise ValueError("Ungültiger Live-Audioabschnitt.")
+            try:
+                pcm = base64.b64decode(encoded, validate=True)
+            except (ValueError, base64.binascii.Error):
+                raise ValueError("Ungültiger Live-Audioabschnitt.") from None
+            from .remote_asr import RemoteASR
+            return {"opus": base64.b64encode(RemoteASR.encode_live_chunk(pcm)).decode("ascii")}
         if action == "init":
             self.push()
             self.refresh_connections()
@@ -895,6 +909,23 @@ class DesktopService:
             return True
         if action == "logs":
             return self.logs
+        if action == "remote_live_commit":
+            if self.busy or self.record_proc is not None:
+                raise ValueError("Live-Transkript kann erst nach dem Ende der Aufnahme übernommen werden.")
+            self.require_project()
+            values = data.get("segments")
+            if not isinstance(values, list) or len(values) > 50000:
+                raise ValueError("Ungültiges Live-Transkript.")
+            segments = transcript_segments({"segments": values})
+            if any(item["end"] > self.doc.duration + 0.1 for item in segments):
+                raise ValueError("Serverzeitmarken passen nicht zur Aufnahme.")
+            candidate = copy.deepcopy(self.project)
+            candidate["segments"] = segments
+            candidate.pop("preliminary", None)
+            self.commit_project(candidate)
+            self.status = f"Live-Servertranskript fertig · {len(segments)} Abschnitte."
+            self.push()
+            return True
         if action == "cancel":
             self.cancel_event.set()
             self.stop_process(self.proc)

@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!__init__.py
+!app.py
+!jobs.py
+!llm.py
+!asr.py
+!Dockerfile.asr
+!auth.py
+!report.py
+
+!live_asr.py

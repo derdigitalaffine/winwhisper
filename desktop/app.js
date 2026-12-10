@@ -23,6 +23,22 @@
     selectedReport = null,
     selectedKind = "minutes",
     compareView = true;
+  let asrExecution = "local",
+    asrServerProfile = "",
+    asrServerModel = "",
+    asrExecutionDraft = "local",
+    asrServerProfileDraft = "",
+    asrServerModelDraft = "",
+    asrRemoteModels = [],
+    asrServerDiarization = false,
+    asrRemoteBusy = false,
+    asrRemoteError = "";
+  let serverFeedback = null;
+  try {
+    if (localStorage.getItem("ww-asr-execution") === "server") asrExecution = "server";
+    asrServerProfile = localStorage.getItem("ww-asr-profile") || "";
+    asrServerModel = localStorage.getItem("ww-asr-model") || "";
+  } catch {}
   let wavePeaks = [],
     viewStart = 0,
     zoomLevel = 0,
@@ -79,7 +95,7 @@
       return false;
     }
     try {
-      if (action === "record_start") return await window.NativeRecorder.start(S.settings);
+      if (action === "record_start") return await window.NativeRecorder.start(S.settings, data);
       if (action === "record_stop") return await window.NativeRecorder.stop();
       return await api.command(action, data);
     } catch (e) {
@@ -143,6 +159,12 @@
   function renderState(state) {
     const previous = S;
     S = state;
+    if(isWindowsClient()&&asrExecution==="server"&&previous.busy&&!S.busy&&serverFeedback?.state==="working"){
+      const failed=String(S.status||"").startsWith("Fehler:");
+      serverFeedback={state:failed?"error":"done",message:failed?S.status:"Serververarbeitung abgeschlossen · Ergebnis ist im Transkript verfügbar."};
+      const completed=serverFeedback;
+      setTimeout(()=>{if(serverFeedback===completed){serverFeedback=null;renderState(S);}},9000);
+    }
     if (previous.project_path !== S.project_path) {
       selectedSegment = null;
       editorID = null;
@@ -172,22 +194,26 @@
         ? "Sprecher automatisch"
         : S.settings.speaker_count + " Sprecher"
       : "Sprecher optional";
-    $("statusText").textContent = S.status || "Bereit.";
-    $("statusDot").classList.toggle("busy", S.busy);
+    const remoteAsr = isWindowsClient() && asrExecution === "server";
+    const feedback = serverFeedback;
+    $("statusText").textContent = feedback?.message || S.status || "Bereit.";
+    $("statusDot").classList.toggle("busy", S.busy || ["checking","preparing","working"].includes(feedback?.state));
     $("statusDot").classList.toggle(
       "error",
-      String(S.status).startsWith("Fehler:"),
+      String(S.status).startsWith("Fehler:") || feedback?.state === "error",
     );
     $("progressBar").hidden = !S.busy;
     $("cancelButton").hidden = !S.busy || S.cancelable === false;
-    $("connectionStatus").innerHTML =
-      C.icon("server") + `<span>${C.escape(S.model_status || "Lokal")}</span>`;
+    const serverLabel = feedback?.message || (remoteAsr ? (asrServerProfile ? "Server ausgewählt · " + (asrServerModel || "Modell fehlt") : "Serverprofil fehlt") : (S.model_status || "Lokal"));
+    $("connectionStatus").innerHTML = C.icon("server") + `<span>${C.escape(serverLabel)}</span>`;
     const blocked = S.busy || S.recording;
-    $("transcribeButton").disabled = !S.project || blocked;
+    const windows = isWindowsClient();
+    const remoteAsrUnavailable = remoteAsr && (!asrServerProfile || !asrServerModel || (currentAsrDiarize() && !asrServerDiarization) || asrRemoteBusy);
+    $("transcribeButton").disabled = !S.project || blocked || remoteAsrUnavailable;
     $("transcribeButton").innerHTML =
       C.icon("sparkles") +
       "<span>" +
-      (S.segments.length ? "Neu transkribieren" : "Transkribieren") +
+      (remoteAsr ? "Auf Server transkribieren" : S.segments.length ? "Neu transkribieren" : "Transkribieren") +
       "</span>";
     $("recordButton").disabled = S.busy;
     $("recordButton").classList.toggle("recording", S.recording);
@@ -518,12 +544,41 @@
     $("resultWorkspace").innerHTML = pair
       .map(
         (r, i) =>
-          `<article class="report-reader"><div class="report-reader-toolbar"><div><strong>${C.escape(r.label)}</strong><small>${C.escape(r.model)} · ${r.options?.verify ? "mit Belegprüfung" : "KI-Entwurf"}</small></div><div class="report-toolbar-actions">${i === 0 && group.length === 2 ? `<button class="icon-btn" data-action="toggleCompare" title="${pair.length === 2 ? "Einzeln anzeigen" : "Nebeneinander vergleichen"}" aria-label="Modellvergleich umschalten">${C.icon("columns")}</button>` : ""}<button class="btn btn-white" data-export-report="${r.index}">${C.icon("download")}Markdown</button></div></div>${r.stale ? '<div class="report-stale">Älterer Stand · Das Transkript oder die Sitzungsangaben wurden seit dieser Auswertung geändert.</div>' : ""}<div class="report-body ${pair.length > 1 ? "compare" : ""}" data-report-body="${r.index}">${C.markdown(r.markdown)}</div></article>`,
+          `<article class="report-reader"><div class="report-reader-toolbar"><div><strong>${C.escape(r.label)}</strong><small>${C.escape(r.model)} · ${r.processing==="remote"?"Server · ":""}${r.options?.verify ? "mit Belegprüfung" : "KI-Entwurf"}</small></div><div class="report-toolbar-actions">${i === 0 && group.length === 2 ? `<button class="icon-btn" data-action="toggleCompare" title="${pair.length === 2 ? "Einzeln anzeigen" : "Nebeneinander vergleichen"}" aria-label="Modellvergleich umschalten">${C.icon("columns")}</button>` : ""}<button class="btn btn-white" data-export-report="${r.index}">${C.icon("download")}Markdown</button></div></div>${r.stale ? '<div class="report-stale">Älterer Stand · Das Transkript oder die Sitzungsangaben wurden seit dieser Auswertung geändert.</div>' : ""}<div class="report-body ${pair.length > 1 ? "compare" : ""}" data-report-body="${r.index}">${C.markdown(r.markdown)}</div></article>`,
       )
       .join("");
   }
 
-  function openAnalysis() {
+  let reportModels=[], reportDiscovery=0, reportSubmitting=false;
+  function fillReportModels(models){
+    reportModels=models;
+    const previous=$("primaryModel").value, secondaryPrevious=$("secondaryModel").value;
+    for(const id of ["primaryModel","secondaryModel"]){
+      $(id).replaceChildren(...models.map(m=>new Option(m,m)));
+    }
+    $("primaryModel").value=models.includes(previous)?previous:models.find(m=>m.startsWith("gemma"))||models[0]||"";
+    $("secondaryModel").value=models.includes(secondaryPrevious)?secondaryPrevious:models.find(m=>m!==$("primaryModel").value)||models[0]||"";
+    updateReportChoice();
+  }
+  async function loadReportModels(){
+    const seq=++reportDiscovery, id=$("reportServer").value;
+    fillReportModels([]);
+    if(!id){
+      $("reportServerStatus").textContent=S.platform==='windows-thin'?'Bitte ein Serverprofil auswählen.':'Lokale Verarbeitung';
+      if(S.platform!=='windows-thin')fillReportModels(S.models);
+      return;
+    }
+    $("reportServerStatus").textContent="Servermodelle werden geprüft …";
+    try{
+      const data=await api.remoteProfile("test",{id});
+      if(seq!==reportDiscovery)return;
+      if(!data.reports||data.missingScopes.length)throw Error("Serverauswertungen nicht verfügbar oder Berechtigungen fehlen.");
+      const models=data.models.filter(m=>m.type==="llm"&&/^(gemma|qwen)/i.test(m.id)&&!m.id.toLowerCase().includes("cloud")&&!m.id.includes("/")).map(m=>m.id);
+      fillReportModels(models);
+      $("reportServerStatus").textContent=models.length?"Server bereit · Übertragung erst nach Bestätigung":"Keine freigegebenen Auswertungsmodelle";
+    }catch(error){if(seq===reportDiscovery)$("reportServerStatus").textContent=error.message;}
+  }
+  async function openAnalysis() {
     if (S.busy || S.recording) {
       toast("Bitte die laufende Verarbeitung zuerst beenden.");
       return;
@@ -540,24 +595,21 @@
           `<button type="button" class="profile-choice ${p.kind === selectedKind ? "selected" : ""}" data-kind="${C.escape(p.kind)}" aria-pressed="${p.kind === selectedKind}"><span class="profile-icon">${C.icon(p.icon)}</span><div><strong>${C.escape(p.label)}</strong><small>${C.escape(p.description)}</small></div><span class="profile-radio"></span></button>`,
       )
       .join("");
-    const primary =
-      $("primaryModel").value ||
-      S.models.find((m) => m.startsWith("gemma")) ||
-      S.models[0];
-    const secondary =
-      $("secondaryModel").value ||
-      S.models.find((m) => m.startsWith("qwen3:")) ||
-      S.models.find((m) => m !== primary) ||
-      primary;
-    const options = S.models
-      .map((m) => `<option value="${C.escape(m)}">${C.escape(m)}</option>`)
-      .join("");
-    $("primaryModel").innerHTML = options;
-    $("secondaryModel").innerHTML = options;
-    $("primaryModel").value = primary;
-    $("secondaryModel").value = secondary;
-    updateReportChoice();
+    const selected=$("reportServer").value;
+    ++reportDiscovery;
+    const thin=S.platform==='windows-thin', windows=isWindowsClient();
+    $("reportServer").replaceChildren(new Option(thin?"Serverprofil auswählen":"Lokal (Ollama)",""));
+    fillReportModels([]);
     showDialog("analysisDialog");
+    if(windows&&api?.remoteProfile){
+      try{
+        const data=await api.remoteProfile("list");
+        for(const p of data.profiles)$("reportServer").append(new Option(p.name+" · "+p.url,p.id));
+        if(data.profiles.some(p=>p.id===selected))$("reportServer").value=selected;
+        else if(thin&&data.profiles.length===1)$("reportServer").value=data.profiles[0].id;
+      }catch(error){$("reportServerStatus").textContent=error.message;}
+    }
+    if($("analysisDialog").open)await loadReportModels();
   }
   function updateReportChoice() {
     document.querySelectorAll("[data-kind]").forEach((b) => {
@@ -568,10 +620,92 @@
       S.profiles.find((p) => p.kind === selectedKind)?.label || "Auswertung";
     $("generateReportButton").innerHTML =
       C.icon("sparkles") + "<span>" + C.escape(label) + " erstellen</span>";
-    $("generateReportButton").disabled = !S.models.length;
+    $("generateReportButton").disabled = reportSubmitting || !reportModels.length;
     $("secondaryModelGroup").hidden = !$("compareModels").checked;
   }
-  function openSettings() {
+  function isWindowsClient() {
+    const clientPlatform = String(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "");
+    return S.platform === "windows-thin" || S.platform === "windows-native" || /^win/i.test(clientPlatform) || /windows/i.test(clientPlatform);
+  }
+  function currentAsrDiarize() {
+    return $("settingsDialog").open ? $("asrDiarize").checked : !!S.settings.diarize;
+  }
+  function updateAsrTargetFields() {
+    const server = isWindowsClient() && asrExecutionDraft === "server";
+    const diarize = currentAsrDiarize();
+    $("asrRemoteControls").hidden = !server;
+    $("asrRemoteStatus").textContent = server && diarize && !asrServerDiarization
+      ? "Dieses Serverprofil meldet kein verfügbares Sprechermodell."
+      : server && diarize
+        ? "Sprechertrennung läuft nach der Transkription auf dem Server."
+      : server && asrRemoteError
+        ? asrRemoteError
+      : server && asrRemoteBusy
+        ? "Serverprofil und Whisper-Modelle werden geprüft …"
+      : server && !asrServerProfile
+        ? "Bitte zuerst ein Serverprofil auswählen oder einrichten."
+        : server && !asrServerModel
+          ? "Wähle ein freigegebenes Whisper-Modell."
+          : server
+            ? "Nach ausdrücklicher Bestätigung wird die Audiofassung komprimiert zum Server übertragen. Sprechertrennung läuft dort, wenn aktiviert."
+            : "";
+    if (server) $("asrConfigureServer").hidden = !!asrServerProfile;
+    $("transcribeButton").title = server && diarize && !asrServerDiarization
+      ? "Das Serverprofil bietet keine Sprechertrennung."
+      : server && (!asrServerProfile || !asrServerModel)
+        ? "Ein Serverprofil und ein freigegebenes Whisper-Modell sind erforderlich."
+        : "";
+    if (S.project) {
+      const state = S;
+      renderState(state);
+    }
+  }
+  async function loadRemoteAsrProfiles() {
+    const select = $("asrServerProfile");
+    const data = await api.remoteProfile("list");
+    select.replaceChildren();
+    if (!data.profiles.length) select.append(new Option("Kein Serverprofil eingerichtet", ""));
+    for (const profile of data.profiles) select.append(new Option(profile.name + " · " + profile.url, profile.id));
+    if (data.profiles.some(profile => profile.id === asrServerProfileDraft)) select.value = asrServerProfileDraft;
+    else select.value = data.profiles[0]?.id || "";
+    asrServerProfileDraft = select.value;
+  }
+  async function loadRemoteAsrModels() {
+    const id = $("asrServerProfile").value;
+    const modelSelect = $("asrServerModel");
+    asrServerProfileDraft = id;
+    asrRemoteModels = [];
+    asrRemoteError = "";
+    asrRemoteBusy = true;
+    serverFeedback = {state:"checking",message:"Serververbindung und Whisper-Modelle werden geprüft …"};
+    modelSelect.replaceChildren(new Option("Servermodelle werden geprüft …", ""));
+    $("asrRemoteStatus").textContent = "Serverprofil und Whisper-Modelle werden geprüft …";
+    updateAsrTargetFields();
+    try {
+      if (!id) throw new Error("Bitte zuerst ein Serverprofil einrichten.");
+      const data = await api.remoteProfile("test", {id});
+      if (!data.asr || data.missingScopes.length) throw new Error("Servertranskription oder erforderliche Berechtigungen sind nicht verfügbar.");
+      asrServerDiarization = data.diarization === true;
+      asrRemoteModels = data.models.filter(model => model.type === "asr").map(model => model.id);
+      modelSelect.replaceChildren(...asrRemoteModels.map(model => new Option(model, model)));
+      if (asrRemoteModels.includes(asrServerModelDraft)) modelSelect.value = asrServerModelDraft;
+      else if (asrRemoteModels.includes(S.settings.asr_model)) modelSelect.value = S.settings.asr_model;
+      else modelSelect.value = asrRemoteModels[0] || "";
+      asrServerModelDraft = modelSelect.value;
+      if (!asrRemoteModels.length) throw new Error("Auf diesem Server ist kein Whisper-Modell freigegeben.");
+      serverFeedback = {state:"ready",message:"Server erreichbar · " + asrRemoteModels.join(", ")};
+    } catch (error) {
+      asrRemoteModels = [];
+      asrServerDiarization = false;
+      modelSelect.replaceChildren(new Option("Kein Modell verfügbar", ""));
+      asrRemoteError = error.message || String(error);
+      serverFeedback = {state:"error",message:"Server nicht verfügbar · " + asrRemoteError};
+    } finally {
+      asrRemoteBusy = false;
+      updateAsrTargetFields();
+    }
+  }
+  async function openSettings() {
     if (S.busy || S.recording) {
       toast("Einstellungen sind während der Verarbeitung gesperrt.");
       return;
@@ -581,7 +715,22 @@
     $("asrDevice").value = S.settings.device;
     $("asrSpeakers").value = S.settings.speaker_count;
     $("asrDiarize").checked = S.settings.diarize;
+    asrExecutionDraft = asrExecution;
+    asrServerProfileDraft = asrServerProfile;
+    asrServerModelDraft = asrServerModel;
+    $("asrExecution").closest(".input-group").hidden = !isWindowsClient();
+    $("asr-target-spacer").hidden = !isWindowsClient();
+    $("asrExecution").value = isWindowsClient() ? asrExecution : "local";
     showDialog("settingsDialog");
+    if (isWindowsClient()) {
+      try {
+        await loadRemoteAsrProfiles();
+        if (asrExecutionDraft === "server") await loadRemoteAsrModels();
+      } catch (error) {
+        $("asrRemoteStatus").textContent = error.message || String(error);
+      }
+      updateAsrTargetFields();
+    }
   }
   async function fillMicrophones() {
     try { S.microphones = await window.NativeRecorder.listDevices(); } catch (e) { toast("Mikrofone konnten nicht gelesen werden: " + e.message, true); }
@@ -605,8 +754,15 @@
     }
     if (S.busy) return;
     await fillMicrophones();
-    $("liveEnabled").checked = S.settings.live;
-    $("liveFinalize").checked = S.settings.finalize_live;
+    const serverMode=isWindowsClient()&&asrExecution==="server";
+    $("recordServerNote").hidden=!serverMode;
+    $("recordServerNote").textContent=serverMode
+      ? "Live-Servertranskription: Audio wird während der Aufnahme in kurzen Abschnitten an „"+(asrServerModel||"Servermodell")+"“ übertragen. Vorläufiger Text erscheint fortlaufend; das Original bleibt lokal."
+      : "";
+    $("liveEnabled").checked = serverMode ? false : S.settings.live;
+    $("liveFinalize").checked = serverMode ? false : S.settings.finalize_live;
+    $("liveEnabled").disabled=serverMode;
+    $("liveFinalize").disabled=serverMode;
     showDialog("recordDialog");
   }
   function openSpeakers(add = false) {
@@ -909,6 +1065,32 @@
     }
     if (which === "transcribe") {
       if ((await flushEditor()) === false) return;
+      if (isWindowsClient() && asrExecution === "server") {
+        if (!asrServerProfile || !asrServerModel) {
+          toast("Bitte in den Transkriptionseinstellungen ein Serverprofil und Whisper-Modell auswählen.", true);
+          return;
+        }
+        if ($("asrDiarize").checked && !asrServerDiarization) {
+          toast("Dieses Serverprofil bietet keine Sprechertrennung.", true);
+          return;
+        }
+        try {
+          serverFeedback={state:"checking",message:"Serververbindung wird geprüft …"};renderState(S);
+          if (await api.remoteProfile("transcribe", {id: asrServerProfile, model: asrServerModel})) {
+            serverFeedback={state:"working",message:"Audio wird übertragen · Servertranskription läuft …"};renderState(S);
+            toast("Servertranskription gestartet. Fortschritt und Ergebnis erscheinen hier.");
+          }
+        } catch (error) {
+          serverFeedback={state:"error",message:"Servertranskription fehlgeschlagen · "+(error.message||String(error))};renderState(S);
+          toast(error.message || String(error), true);
+        }
+        return;
+      }
+      if (S.platform === "windows-thin") {
+        await openSettings();
+        toast("Die schlanke Laufzeit transkribiert über den Server. Wähle dafür „WinWhisper-Server“ aus.");
+        return;
+      }
       return command("transcribe");
     }
     if (which === "cancel") return command("cancel");
@@ -1161,23 +1343,24 @@
   });
   $("segmentText").addEventListener("blur", flushEditor);
   $("segmentSpeaker").addEventListener("change", () => { editorDirty = true; flushEditor(); });
+  $("reportServer").addEventListener("change",loadReportModels);
   $("compareModels").addEventListener("change", updateReportChoice);
   $("analysisForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     if ((await flushEditor()) === false) return;
     const models = [$("primaryModel").value];
     if ($("compareModels").checked) models.push($("secondaryModel").value);
-    if (models.some((x) => !x)) {
-      toast("Bitte ein lokales Modell auswählen.");
+    if (models.some((x) => !x||!reportModels.includes(x))) {
+      toast("Bitte ein verfügbares Modell auswählen.");
       return;
     }
     if (models.length === 2 && models[0] === models[1]) {
       toast("Für den Vergleich bitte zwei unterschiedliche Modelle wählen.");
       return;
     }
-    $("analysisDialog").close();
-    switchView("reports");
-    await command("generate", {
+    if(reportSubmitting)return;
+    const id=$("reportServer").value;
+    const request={
       kind: selectedKind,
       models,
       options: {
@@ -1187,10 +1370,34 @@
         verify: $("verifyEvidence").checked,
         include_sources: $("includeSources").checked,
       },
-    });
+    };
+    if(id){
+      reportSubmitting=true;serverFeedback={state:"checking",message:"Serverauswertung wird vorbereitet …"};renderState(S);updateReportChoice();
+      try{
+        if(await api.remoteProfile("report",{id,...request})){
+          serverFeedback={state:"working",message:"Server wertet das Transkript aus …"};renderState(S);
+          $("analysisDialog").close();switchView("reports");
+        }
+      }catch(error){serverFeedback={state:"error",message:"Serverauswertung fehlgeschlagen · "+error.message};renderState(S);toast(error.message,true);}
+      finally{reportSubmitting=false;updateReportChoice();}
+    }else{
+      if(S.platform==='windows-thin'){toast("Bitte ein Serverprofil auswählen.");return;}
+      $("analysisDialog").close();switchView("reports");
+      await command("generate",request);
+    }
   });
   $("settingsForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (isWindowsClient() && asrExecutionDraft === "server") {
+      if (!asrServerProfileDraft || !asrServerModelDraft || !asrRemoteModels.includes(asrServerModelDraft)) {
+        toast("Bitte ein geprüftes Serverprofil und freigegebenes Whisper-Modell auswählen.", true);
+        return;
+      }
+      if ($("asrDiarize").checked && !asrServerDiarization) {
+        toast("Das ausgewählte Serverprofil bietet keine Sprechertrennung.", true);
+        return;
+      }
+    }
     const ok = await command("settings", {
       language: $("asrLanguage").value,
       asr_model: $("asrModel").value,
@@ -1198,20 +1405,66 @@
       speaker_count: $("asrSpeakers").value,
       diarize: $("asrDiarize").checked,
     });
-    if (ok) $("settingsDialog").close();
+    if (ok) {
+      if (isWindowsClient()) {
+        asrExecution = asrExecutionDraft;
+        asrServerProfile = asrServerProfileDraft;
+        asrServerModel = asrServerModelDraft;
+        try {
+          localStorage.setItem("ww-asr-execution", asrExecution);
+          localStorage.setItem("ww-asr-profile", asrServerProfile);
+          localStorage.setItem("ww-asr-model", asrServerModel);
+        } catch {}
+      }
+      $("settingsDialog").close();
+      updateAsrTargetFields();
+    }
+  });
+  $("asrExecution").addEventListener("change", async () => {
+    asrExecutionDraft = $("asrExecution").value;
+    if (asrExecutionDraft === "server" && asrServerProfileDraft && !asrRemoteBusy) await loadRemoteAsrModels();
+    updateAsrTargetFields();
+  });
+  $("asrServerProfile").addEventListener("change", async () => {
+    asrServerProfileDraft = $("asrServerProfile").value;
+    asrServerModelDraft = "";
+    if (asrExecutionDraft === "server") await loadRemoteAsrModels();
+    updateAsrTargetFields();
+  });
+  $("asrServerModel").addEventListener("change", () => {
+    asrServerModelDraft = $("asrServerModel").value;
+    asrRemoteError = "";
+    updateAsrTargetFields();
+  });
+  $("asrDiarize").addEventListener("change", updateAsrTargetFields);
+  $("asrConfigureServer").addEventListener("click", () => {
+    $("settingsDialog").close();
+    document.querySelector("[data-open-setup]")?.click();
+    const panel = document.querySelector(".remote-setup");
+    if (panel) panel.open = true;
   });
   $("recordForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     if ((await flushEditor()) === false) return;
-    const ok = await command("settings", {
-      microphone: $("microphoneSelect").value,
-      live: $("liveEnabled").checked,
-      finalize_live: $("liveFinalize").checked,
-    });
+    const serverMode=isWindowsClient()&&asrExecution==="server";
+    let options={};
+    if(serverMode){
+      if(!asrServerProfile||!asrServerModel){toast("Bitte in den Transkriptionseinstellungen Serverprofil und Whisper-Modell auswählen.",true);return;}
+      try{
+        serverFeedback={state:"checking",message:"Server und Modell werden geprüft …"};renderState(S);
+        const approved=await api.remoteProfile("record-consent",{id:asrServerProfile,model:asrServerModel});
+        if(!approved){serverFeedback={state:"ready",message:"Server bereit · Aufnahme nicht gestartet."};renderState(S);return;}
+        options={serverProfileId:asrServerProfile,model:asrServerModel};
+      }catch(error){serverFeedback={state:"error",message:"Server nicht bereit · "+(error.message||String(error))};renderState(S);toast(error.message||String(error),true);return;}
+    }
+    const ok = await command("settings", serverMode
+      ? {microphone:$("microphoneSelect").value}
+      : {microphone:$("microphoneSelect").value,live:$("liveEnabled").checked,finalize_live:$("liveFinalize").checked});
     if (ok) {
       $("recordDialog").close();
       pause();
-      await command("record_start");
+      try{await command("record_start",options);}
+      catch(error){serverFeedback={state:"error",message:"Aufnahme konnte nicht starten · "+error.message};renderState(S);toast(error.message,true);}
     }
   });
   $("metadataForm").addEventListener("submit", async (event) => {
@@ -1325,6 +1578,11 @@
         return;
       }
       if (event.type === "state") renderState(event.data);
+      else if(event.type==="remote_operation"){
+        serverFeedback=event.data;
+        if(["done","error","ready"].includes(event.data.state)&&event.data.state!=="error")setTimeout(()=>{if(serverFeedback===event.data){serverFeedback=null;renderState(S);}},7000);
+        renderState(S);
+      }
       else if (event.type === "backend_up") {
         backendDown = false;
         flushEditor();
@@ -1337,6 +1595,7 @@
       }
       else if (event.type === "progress") {
         $("statusText").textContent = event.data.text;
+        if((isWindowsClient()&&asrExecution==="server"||reportSubmitting)&&S.busy){serverFeedback={state:"working",message:event.data.text};$("connectionStatus").innerHTML=C.icon("server")+`<span>${C.escape(event.data.text)}</span>`;}
       } else if (event.type === "error") {
         toast(event.data, true);
         $("statusDot").classList.add("error");
@@ -1360,6 +1619,7 @@
         liveSegments.push(event.data);
         renderTranscript();
       } else if (event.type === "report_ready") {
+        if(isWindowsClient()&&$("reportServer").value){serverFeedback={state:"done",message:"Serverauswertung abgeschlossen."};renderState(S);}
         selectedReport = event.data.index;
         compareView = true;
         switchView("reports");

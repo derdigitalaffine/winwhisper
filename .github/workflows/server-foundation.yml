@@ -1,0 +1,73 @@
+name: Server foundation
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-foundation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest server.test_gateway server.test_jobs server.test_asr server.test_auth -v
+      - run: python tests/test_remote_asr.py
+      - run: python -m unittest server.test_admin -v
+      - run: node --check server/admin.js
+      - name: Lightweight project service (no ML dependencies)
+        run: |
+          python -m pip install --only-binary=:all: -r container/requirements-thin-windows.txt
+          python tests/test_thin_service.py
+          PYTHONPATH=container python -m unittest server.test_report whisperx_studio.test_reports -v
+          python tests/test_remote_report.py
+      - run: bash -n server/bootstrap.sh && bash -n server/stack.sh && bash -n server/install-prerequisites.sh && bash -n server/configure-tls.sh
+      - name: Validate profiles and repeatability
+        run: |
+          cd server
+          ./bootstrap.sh --profile cpu --no-start
+          docker compose --env-file .env --profile cpu config --quiet
+          docker compose --env-file .env --profile nvidia config --quiet
+          sha256sum .state/discovery.token > /tmp/ww-token-check
+          ./bootstrap.sh --profile cpu --no-start
+          sha256sum -c /tmp/ww-token-check
+          ./bootstrap.sh --profile cpu --asr --no-start
+          docker compose --env-file .env -f compose.yaml -f compose.asr.yaml config --quiet
+          docker compose --env-file .env -f compose.yaml -f compose.asr.yaml -f compose.asr-nvidia.yaml config --quiet
+          ./bootstrap.sh --profile cpu --no-asr --no-start
+      - name: Gateway smoke test
+        run: |
+          cd server
+          docker compose --env-file .env up -d --build --wait gateway
+          ./stack.sh doctor
+      - name: TLS proxy smoke test (trusted test CA, no insecure bypass)
+        run: |
+          cd server
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext "subjectAltName=DNS:localhost" -keyout /tmp/ww-key.pem -out /tmp/ww-cert.pem
+          ./configure-tls.sh --cert /tmp/ww-cert.pem --key /tmp/ww-key.pem
+          ./stack.sh tls-up
+          python - <<'PY'
+          import ssl, urllib.request, json, time
+          context = ssl.create_default_context(cafile="/tmp/ww-cert.pem")
+          for attempt in range(20):
+              try:
+                  with urllib.request.urlopen("https://localhost:8443/health/live", context=context, timeout=3) as r:
+                      assert json.load(r)["status"] == "alive"
+                  break
+              except OSError:
+                  if attempt == 19:
+                      raise
+                  time.sleep(1)
+          PY
+      - if: always()
+        run: |
+          cd server
+          if test -f .env; then ./stack.sh down; fi
