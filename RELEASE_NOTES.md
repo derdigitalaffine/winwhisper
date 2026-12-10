@@ -1,3 +1,9 @@
+# WinWhisper Studio 1.2.2 – Lokaler Whisper-Leistungstest
+
+- GPU-Diagnose enthält einen lokalen Leistungstest mit bis zu 30 Sekunden des geöffneten Audios.
+- Ergebnis zeigt ausgewähltes Modell, tatsächliches Whisper-Gerät und Rechenmodus, Laufzeit sowie Echtzeitfaktor.
+- Das Testtranskript wird verworfen und nicht ins Projekt übernommen.
+
 # WinWhisper Studio 1.2.1 – Oberfläche angeglichen
 
 - Übernimmt die Gestaltung der installierten WhisperX-Studio-Version für Farben, Bereiche, Dialoge und Bedienelemente.

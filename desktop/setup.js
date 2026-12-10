@@ -51,7 +51,10 @@
         <section><strong>Ollama · Protokolle und KI</strong><p id="gpuOllama">Noch nicht geprüft.</p><p id="gpuModels"></p></section>
       </div>
       <p id="gpuAdvice" class="gpu-diag-advice">Während einer Transkription oder KI-Auswertung öffnen, um die Nutzung zu beobachten.</p>
-      <div class="setup-actions"><button type="button" class="btn btn-white" id="gpuRefresh">Jetzt prüfen</button><span id="gpuUpdated" class="setup-workspace" aria-live="polite">Noch nicht aktualisiert</span></div>
+      <h3>Lokalen Whisper-Leistungstest</h3>
+      <p>Verarbeitet bis zu 30 Sekunden des geöffneten, behaltenen Audios mit dem ausgewählten Modell und der aktuellen Geräteauswahl. Der Test bleibt lokal und ändert dein Transkript nicht.</p>
+      <div class="setup-actions"><button type="button" class="btn btn-teal" id="gpuBenchmark">Leistungstest starten</button><button type="button" class="btn btn-white" id="gpuRefresh">Jetzt prüfen</button><span id="gpuUpdated" class="setup-workspace" aria-live="polite">Noch nicht aktualisiert</span></div>
+      <p id="gpuBenchmarkResult" role="status" aria-live="polite">Öffne ein Audioprojekt, um den Test zu starten.</p>
     </details>
     <h3>3 · Whisper-Modell verwalten</h3>
     <p>Wähle das Modell, das für neue Transkriptionen verwendet werden soll. Die Auswahl wird sofort gespeichert. <strong>Tiny</strong> ist die kleinste und schnellste Variante; Small bleibt der ausgewogene Standard.</p>
@@ -119,6 +122,13 @@
   }
   gpuPanel.addEventListener('toggle',gpuPolling);
   $('gpuRefresh').addEventListener('click',refreshGpu);
+  $('gpuBenchmark').addEventListener('click',async()=>{
+    $('gpuBenchmark').disabled=true;
+    $('gpuBenchmarkResult').textContent='Test wird vorbereitet …';
+    try{await api.command('benchmark_asr',{});}
+    catch(error){$('gpuBenchmarkResult').textContent=String(error.message||error);}
+    finally{$('gpuBenchmark').disabled=!!(serviceState.busy||!serviceState.project);}
+  });
   $('runtimeDialog').addEventListener('close',stopGpuPolling);
   async function show(){if(window.StudioActions&&(await window.StudioActions.flushEditor())===false)return;const dialog=$('runtimeDialog');if(!dialog.open)dialog.showModal();refresh();}
   function currentWhisperInfo(){return (serviceState.whisper_models||{})[asrModel.value]||{};}
@@ -301,6 +311,9 @@
     else if(event.type==='state'){
       serviceState=event.data||{};
       stateBusy=!!(serviceState.busy||serviceState.recording);
+      $('gpuBenchmark').disabled=!!(serviceState.busy||serviceState.recording||!serviceState.project||lastStatus.mode==='thin');
+      if(serviceState.benchmark_result)$('gpuBenchmarkResult').textContent=serviceState.benchmark_result;
+      else if(serviceState.busy&&serviceState.operation==='Lokaler Whisper-Leistungstest')$('gpuBenchmarkResult').textContent=serviceState.status||'Whisper arbeitet …';
       updateWhisperUi();
       maybeOfferModelSetup();
       if(serviceState.busy&&['Whisper-Modell herunterladen','Whisper-Modell entfernen'].includes(serviceState.operation)){

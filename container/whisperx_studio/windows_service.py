@@ -13,7 +13,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+import wave
 
 from . import core
 
@@ -190,7 +193,72 @@ class WindowsService(base.DesktopService):
     def _state(self):
         state = super()._state()
         state["platform"] = os.environ.get("WINWHISPER_PLATFORM", "windows-container")
+        state["benchmark_result"] = getattr(self, "benchmark_result", "")
         return state
+
+    def benchmark_asr_work(self, cancel):
+        """Run a short local ASR job without importing or saving its transcript."""
+        self.require_project()
+        settings = dict(self.settings)
+        limit = 30
+        with tempfile.TemporaryDirectory(prefix="winwhisper-benchmark-") as temp:
+            audio_path = Path(temp) / "sample.wav"
+            remaining = limit * core.RATE
+            copied = 0
+            with wave.open(str(self.doc.preview), "rb") as src, wave.open(str(audio_path), "wb") as dst:
+                dst.setparams(src.getparams())
+                if src.getnchannels() != 1 or src.getframerate() != core.RATE:
+                    raise ValueError("Die lokale Audio-Arbeitskopie hat ein unerwartetes Format.")
+                for start, end in self.doc.spans:
+                    if cancel.is_set():
+                        raise InterruptedError()
+                    first, last = round(start * core.RATE), round(end * core.RATE)
+                    take = min(max(0, last - first), remaining)
+                    if take <= 0:
+                        continue
+                    src.setpos(min(first, src.getnframes()))
+                    frames = src.readframes(take)
+                    dst.writeframesraw(frames)
+                    count = len(frames) // 2
+                    copied += count
+                    remaining -= count
+                    if remaining <= 0:
+                        break
+            duration = copied / core.RATE
+            if duration < 2:
+                raise ValueError("Für den Leistungstest werden mindestens 2 Sekunden behaltenes Audio benötigt.")
+
+            command = self.cli_command(
+                str(audio_path), "--model", settings["asr_model"],
+                "--studio-performance", "--vad_method", "silero",
+                "--output_dir", str(Path(temp) / "output"),
+            )
+            if settings["device"] == "auto":
+                command.append("--studio-auto-device")
+            else:
+                command += ["--device", "cuda" if settings["device"] == "gpu" else "cpu"]
+            if settings["language"] != "auto":
+                command += ["--language", settings["language"]]
+            self.status = f"Lokaler Leistungstest läuft · {duration:.0f} Sekunden Audio · {settings['asr_model']} …"
+            self.push()
+            runtime = "Geräteauswahl nicht gemeldet"
+            def on_line(line):
+                nonlocal runtime
+                self.log(line)
+                if "WinWhisper:" in line:
+                    runtime = line.split("WinWhisper:", 1)[1].strip()
+            started = time.perf_counter()
+            self.run_process(command, cancel, on_line=on_line)
+            elapsed = time.perf_counter() - started
+            ratio = elapsed / duration
+            speed = "schneller als Echtzeit" if ratio < 1 else "langsamer als Echtzeit"
+            self.benchmark_result = (
+                f"Leistungstest fertig · {settings['asr_model']} · {runtime} · "
+                f"{duration:.1f} s Audio in {elapsed:.1f} s · {ratio:.2f}× Echtzeit ({speed}). "
+                "Nur lokal verarbeitet; das Testergebnis wurde nicht ins Projekt übernommen."
+            )
+            self.status = self.benchmark_result
+            self.log(self.benchmark_result)
 
     def _refresh_connections(self):
         try:
@@ -383,6 +451,12 @@ class WindowsService(base.DesktopService):
         self.status = base.PROFILES[kind]["label"] + " · Serverauswertung fertig."
 
     def command(self, action, data):
+        if action == "benchmark_asr":
+            self.require_project()
+            if not isinstance(self.doc, core.AudioEdit):
+                raise ValueError("Bitte zuerst ein lokales Audioprojekt öffnen.")
+            self.start_job("Lokaler Whisper-Leistungstest", self.benchmark_asr_work)
+            return True
         if action == "remote_generate":
             self.require_project()
             if not self.project.get("segments"):
