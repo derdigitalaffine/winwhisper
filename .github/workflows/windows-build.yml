@@ -29,10 +29,6 @@ jobs:
       - name: Test and build Windows installer
         shell: pwsh
         run: ./scripts/Build-Windows.ps1
-      - name: Upgrade from published Windows installer and verify retained user data
-        shell: pwsh
-        timeout-minutes: 15
-        run: ./scripts/Test-WindowsUpgrade.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: WinWhisper-Windows-x64
@@ -40,6 +36,10 @@ jobs:
             dist/*Setup*.exe
             dist/*.sha256
           if-no-files-found: error
+      - name: Upgrade from published Windows installer and verify retained user data
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./scripts/Test-WindowsUpgrade.ps1
 
   native-engine-smoke:
     runs-on: windows-latest
