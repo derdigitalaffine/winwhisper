@@ -26,7 +26,9 @@ function Invoke-Setup([string]$File, [string]$Directory, [bool]$ExpectSuccess = 
 }
 
 function Get-WinWhisperRegistration {
-    @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+    $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (-not (Test-Path -LiteralPath $uninstallKey)) { return @() }
+    @(Get-ChildItem $uninstallKey |
         ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } |
         Where-Object { $_.DisplayName -eq 'WinWhisper Studio' })
 }
