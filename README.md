@@ -177,10 +177,12 @@ Laufzeit und zur Grafikkarte passen. Alte CPU-Installationen aus v1.0.2 werden b
 erkannter NVIDIA-Karte beim ersten Start automatisch repariert (Paketdownload).
 Eine in v1.0.3 ausdrücklich eingerichtete CPU-Laufzeit wird nicht umgestellt.
 
-Das Auftragsprotokoll zeigt beispielsweise `cuda · float16 · Batch 8`, bei wenig
-freiem VRAM `int8_float16`, und auf CPU `int8`. GPU-Speicherfehler führen zunächst
-zu einem neuen Versuch mit Batch 1 und kompakter Präzision; nur im Automatikmodus
-folgt danach CPU-Fallback. Modellzugriffs- und Audiofehler werden separat gemeldet.
+Das Auftragsprotokoll zeigt Gerät, Rechenmodus, Batchgröße und Grund der Auswahl,
+zum Beispiel `cuda · float16 · Batch 2` bei wenig freiem VRAM. Die lokale
+WhisperX-CLI erhält nur Rechenmodi, die sie und CTranslate2 unterstützen.
+GPU-Speicherfehler führen zunächst zu einem neuen Versuch mit Batch 1 und `int8`,
+falls unterstützt; nur im Automatikmodus folgt danach ein sichtbarer CPU-Fallback.
+Die direkte Live-Transkription kann weiterhin `int8_float16` verwenden. Modellzugriffs- und Audiofehler werden separat gemeldet.
 Die erste Modellladung und die Wortausrichtung/Sprechertrennung benötigen weiterhin
 Zeit; eine konkrete Beschleunigungsrate hängt von Hardware und Audio ab.
 

@@ -8,6 +8,10 @@ import traceback
 
 from whisperx_studio.gpu_runtime import gpu_failure, policy, prepare_cuda
 
+# Native Windows and Docker pin WhisperX 3.8.6. Its argparse choices are
+# narrower than CTranslate2's. "default" is not a verified GPU precision.
+CLI_GPU_COMPUTE = frozenset(("float16", "float32", "int8"))
+
 
 def option(args, name, default=None):
     return args[args.index(name) + 1] if name in args else default
@@ -69,7 +73,8 @@ def main():
     if os.environ.get("WINWHISPER_GPU_WORKER") == "1":
         selected = policy("cpu" if os.environ.get("WINWHISPER_CPU_RETRY") == "1" else requested,
                           batch_limit=int(os.environ.get("WINWHISPER_BATCH_LIMIT", "16")),
-                          compact=os.environ.get("WINWHISPER_COMPACT") == "1")
+                          compact=os.environ.get("WINWHISPER_COMPACT") == "1",
+                          allowed_compute=CLI_GPU_COMPUTE)
         for name, value in (("--device", selected["device"]), ("--compute_type", selected["compute"]), ("--batch_size", selected["batch"])):
             replace(args, name, value)
         print(f"WinWhisper: {selected['device']} · {selected['compute']} · Batch {selected['batch']} · {selected['reason']}", file=sys.stderr, flush=True)
