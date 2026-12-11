@@ -26,7 +26,11 @@ function Invoke-Setup([string]$File, [string]$Directory, [bool]$ExpectSuccess = 
 }
 
 function Get-WinWhisperRegistration {
-    @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+    $path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    # A clean Windows profile need not have an uninstall hive before setup.
+    # After installation Assert-Installation still requires exactly one match.
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) { return }
+    @(Get-ChildItem -LiteralPath $path |
         ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } |
         Where-Object { $_.DisplayName -eq 'WinWhisper Studio' })
 }
