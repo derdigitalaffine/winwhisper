@@ -1,4 +1,5 @@
 """GPU failure policy tests use fakes: no GPU, downloads or torch required."""
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -97,6 +98,45 @@ class GpuPolicyTests(unittest.TestCase):
         self.assertEqual(cli.option(captured, '--device'), 'cuda')
         self.assertEqual(cli.option(captured, '--compute_type'), 'float16')
         self.assertEqual(cli.option(captured, '--batch_size'), '8')
+
+    def run_managed_cli(self, free, compute_types, flags, compact=False):
+        # The pinned WhisperX 3.8.6 parser accepts fewer values than CTranslate2.
+        parser = argparse.ArgumentParser(prog=ENTRY.name)
+        parser.add_argument('audio')
+        parser.add_argument('--device', choices=('cpu', 'cuda'))
+        parser.add_argument('--compute_type', choices=('default', 'float16', 'float32', 'int8'))
+        parser.add_argument('--batch_size', type=int)
+        captured = []
+        fake = types.ModuleType('whisperx.__main__')
+        fake.cli = lambda: captured.append(parser.parse_args())
+        stderr = io.StringIO()
+        env = {'WINWHISPER_GPU_WORKER': '1'}
+        if compact:
+            env.update(WINWHISPER_COMPACT='1', WINWHISPER_BATCH_LIMIT='1')
+        argv = [str(ENTRY), 'audio.wav', '--studio-performance', *flags, '--compute_type', 'int8_float16']
+        with patch.object(sys, 'argv', argv), patch.dict(os.environ, env, clear=True), patch.object(cli, 'prepare_cuda'), patch.object(gpu, 'probe', return_value=info(free, compute_types)), patch.dict(sys.modules, {'whisperx.__main__': fake}), contextlib.redirect_stderr(stderr):
+            cli.main()
+        return captured[0], stderr.getvalue()
+
+    def test_low_vram_and_legacy_mode_do_not_abort_before_cuda_load(self):
+        caps = ['float32', 'float16', 'int8_float16', 'int8']
+        result, log = self.run_managed_cli(3300, caps, ['--studio-auto-device'])
+        self.assertEqual((result.device, result.compute_type, result.batch_size), ('cuda', 'float16', 2))
+        self.assertIn('cuda · float16 · Batch 2', log)
+        result, log = self.run_managed_cli(3300, caps, ['--device', 'cuda'], compact=True)
+        self.assertEqual((result.device, result.compute_type, result.batch_size), ('cuda', 'int8', 1))
+        self.assertIn('cuda · int8 · Batch 1', log)
+
+    def test_int8_only_cuda_stays_cuda(self):
+        result, _ = self.run_managed_cli(3300, ['int8_float16', 'int8'], ['--device', 'cuda'])
+        self.assertEqual((result.device, result.compute_type), ('cuda', 'int8'))
+
+    def test_missing_compatible_gpu_mode_falls_back_only_in_auto(self):
+        result, log = self.run_managed_cli(3300, ['int8_float16'], ['--studio-auto-device'])
+        self.assertEqual((result.device, result.compute_type), ('cpu', 'int8'))
+        self.assertIn('CPU-Fallback', log)
+        with self.assertRaisesRegex(RuntimeError, 'GPU angefordert'):
+            self.run_managed_cli(3300, ['int8_float16'], ['--device', 'cuda'])
 
     def test_ollama_path_excludes_python_cuda_and_keeps_user_gpu_selection(self):
         import native_entry

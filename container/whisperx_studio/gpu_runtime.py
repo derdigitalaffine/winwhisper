@@ -67,7 +67,7 @@ def probe():
     return result
 
 
-def policy(requested="auto", *, info=None, batch_limit=None, compact=False):
+def policy(requested="auto", *, info=None, batch_limit=None, compact=False, allowed_compute=None):
     if requested not in ("auto", "cpu", "gpu", "cuda"):
         raise ValueError("Ungültiges Transkriptionsgerät.")
     if requested == "cpu":
@@ -79,7 +79,17 @@ def policy(requested="auto", *, info=None, batch_limit=None, compact=False):
             raise RuntimeError("GPU angefordert, aber nicht nutzbar: " + reason)
         return dict(device="cpu", compute="int8", batch=4, reason="CPU-Fallback: " + reason)
     types, free = info["computeTypes"], info.get("freeMb", 0)
-    preferred = ("int8_float16", "float16", "float32") if compact or free < 6000 else ("float16", "int8_float16", "float32")
+    if allowed_compute is None:
+        # Direct faster-whisper callers can use CTranslate2's mixed types.
+        preferred = ("int8_float16", "float16", "float32") if compact or free < 6000 else ("float16", "int8_float16", "float32")
+    else:
+        types = [kind for kind in types if kind in allowed_compute]
+        if not types:
+            reason = "Kein gemeinsam unterstützter CUDA-Rechenmodus für WhisperX und CTranslate2"
+            if requested != "auto":
+                raise RuntimeError("GPU angefordert, aber nicht nutzbar: " + reason)
+            return dict(device="cpu", compute="int8", batch=4, reason="CPU-Fallback: " + reason)
+        preferred = ("int8", "float16", "float32") if compact else ("float16", "int8", "float32")
     compute = next((kind for kind in preferred if kind in types), types[0])
     batch = 16 if free >= 12000 else 8 if free >= 6000 else 2
     if batch_limit is not None:

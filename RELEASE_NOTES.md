@@ -1,3 +1,9 @@
+# WinWhisper Studio 1.2.2 – lokale CUDA-Transkription
+
+- Verhindert den Startabbruch durch einen für WhisperX ungültigen Rechenmodus. Bei nutzbarem CUDA und bestätigter Unterstützung verwendet die lokale Transkription vorzugsweise `float16`.
+- Bei knappem GPU-Speicher erfolgt ein erneuter Versuch mit Batch 1 und, falls unterstützt, `int8`. Nur im Automatikmodus ist ein sichtbarer CPU-Fallback möglich.
+- Serverprofile und direkte Live-Transkription bleiben unverändert.
+
 # WinWhisper Studio 1.2.1 – Oberfläche angeglichen
 
 - Übernimmt die Gestaltung der installierten WhisperX-Studio-Version für Farben, Bereiche, Dialoge und Bedienelemente.

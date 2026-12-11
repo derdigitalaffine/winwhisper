@@ -26,17 +26,31 @@ function Invoke-Setup([string]$File, [string]$Directory, [bool]$ExpectSuccess = 
 }
 
 function Get-WinWhisperRegistration {
-    @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
-        ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } |
-        Where-Object { $_.DisplayName -eq 'WinWhisper Studio' })
+    # electron-builder records a versioned DisplayName by default; the
+    # DisplayVersion property remains the independent version assertion.
+    $name = '^WinWhisper Studio(?: \d+\.\d+\.\d+(?:\.\d+)?)?(?: \([^()]+\))?$'
+    foreach ($path in @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    )) {
+        # A freshly provisioned profile may not have this parent key.
+        if (Test-Path -LiteralPath $path -PathType Container) {
+            Get-ChildItem -LiteralPath $path |
+                ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } |
+                Where-Object { $_.DisplayName -match $name }
+        }
+    }
 }
 
 function Assert-Installation([string]$Directory, [string]$ExpectedVersion) {
     $exe = Join-Path $Directory 'WinWhisper Studio.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Programmdatei fehlt: $exe" }
     $entries = @(Get-WinWhisperRegistration)
-    if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $ExpectedVersion) {
-        throw "Erwartet genau eine Registrierung für $ExpectedVersion."
+    if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $ExpectedVersion -or
+        $entries[0].PSPath -notlike '*HKEY_CURRENT_USER\*') {
+        $found = ($entries | ForEach-Object { "$($_.DisplayName) [$($_.DisplayVersion)] $($_.PSPath)" }) -join '; '
+        throw "Erwartet genau eine Benutzer-Registrierung für $ExpectedVersion. Gefunden: $($entries.Count) ($found)"
     }
     return $entries[0]
 }
